@@ -63,6 +63,12 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun MonetkaApp() {
     var selectedTab by remember { mutableIntStateOf(0) }
+    var authenticated by remember { mutableStateOf(SessionStore.hasSession()) }
+
+    if (!authenticated) {
+        PhoneAuthScreen(onAuthenticated = { authenticated = true })
+        return
+    }
 
     Surface(
         modifier = Modifier.fillMaxSize(),
