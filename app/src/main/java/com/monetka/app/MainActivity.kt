@@ -61,6 +61,7 @@ class MainActivity : ComponentActivity() {
         SessionStore.initialize(applicationContext)
         authenticated.value = SessionStore.hasSession()
         handleAuthIntent(intent)
+        if (authenticated.value) initializeSignalDirectory()
         setContent {
             MaterialTheme {
                 MonetkaApp(
@@ -89,6 +90,18 @@ class MainActivity : ComponentActivity() {
         handleAuthIntent(intent)
     }
 
+    private fun initializeSignalDirectory() {
+        kotlinx.coroutines.MainScope().launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    SignalKeyManager.initialize(applicationContext)
+                }
+            }.onFailure { error ->
+                authMessage.value = "Не удалось подготовить защищённые ключи: ${error.message ?: "ошибка"}"
+            }
+        }
+    }
+
     private fun handleAuthIntent(intent: Intent?) {
         val uri: Uri = intent?.data ?: return
         if (uri.scheme != GoogleOAuth.REDIRECT_SCHEME || uri.host != GoogleOAuth.REDIRECT_HOST || uri.path != "/callback") return
@@ -107,6 +120,7 @@ class MainActivity : ComponentActivity() {
                 withContext(Dispatchers.IO) { GoogleOAuth.exchangeCode(code) }
                 authenticated.value = true
                 authMessage.value = ""
+                initializeSignalDirectory()
             } catch (e: Exception) {
                 authMessage.value = e.message ?: "Не удалось завершить вход"
             }
