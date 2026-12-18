@@ -282,6 +282,13 @@ internal class DurableSignalProtocolStore(context: Context) : SignalProtocolStor
         return created
     }
 
+    @Synchronized
+    fun rotateLocalDeviceId(): String {
+        val created = UUID.randomUUID().toString()
+        vault.put("local:device-id", created.toByteArray(Charsets.UTF_8))
+        return created
+    }
+
     private fun nextKeyId(): Int = SecureRandom().nextInt(0x00FFFFFF) + 1
 
     private fun senderKeyRecordKey(sender: SignalProtocolAddress, distributionId: UUID) =
