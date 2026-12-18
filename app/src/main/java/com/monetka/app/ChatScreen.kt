@@ -195,7 +195,11 @@ private fun ConversationScreen(
                     result.second.associate { message ->
                         message.id to runCatching {
                             SignalSessionManager.decrypt(context, conversation.id, message, result.first)
-                        }.getOrElse { "Не удалось расшифровать это сообщение." }
+                        }.getOrElse { cause ->
+                            val detail = cause.message?.replace(Regex("\\s+"), " ")?.take(180).orEmpty()
+                            "Ошибка расшифровки (${cause.javaClass.simpleName})" +
+                                if (detail.isBlank()) "." else ": $detail"
+                        }
                     }
                 }
                 decryptedMessages = decrypted
