@@ -172,6 +172,7 @@ private fun ConversationScreen(
     var messages by remember(conversation.id) { mutableStateOf<List<MonetkaMessagePreview>>(emptyList()) }
     var decryptedMessages by remember(conversation.id) { mutableStateOf<Map<String, String>>(emptyMap()) }
     var decryptedImages by remember(conversation.id) { mutableStateOf<Map<String, androidx.compose.ui.graphics.ImageBitmap>>(emptyMap()) }
+    var imageLoadErrors by remember(conversation.id) { mutableStateOf<Set<String>>(emptySet()) }
     var myUserId by remember(conversation.id) { mutableStateOf("") }
     var loading by remember(conversation.id) { mutableStateOf(true) }
     var sending by remember { mutableStateOf(false) }
@@ -198,17 +199,8 @@ private fun ConversationScreen(
                     }
                 }
                 decryptedMessages = decrypted
-                decryptedImages = withContext(Dispatchers.IO) {
-                    result.second.filter { it.messageType == "media" }.mapNotNull { message ->
-                        val metadata = decrypted[message.id] ?: return@mapNotNull null
-                        runCatching {
-                            val bytes = SignalMediaManager.decryptImage(context, conversation.id, message, metadata)
-                            val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                                ?: throw IllegalStateException("Не удалось открыть изображение.")
-                            message.id to bitmap.asImageBitmap()
-                        }.getOrNull()
-                    }.toMap()
-                }
+                decryptedImages = emptyMap()
+                imageLoadErrors = emptySet()
             } catch (e: Exception) {
                 error = e.message ?: "Не удалось загрузить сообщения"
             } finally {
@@ -275,6 +267,24 @@ private fun ConversationScreen(
             ) {
                 items(messages, key = { it.id }) { message ->
                     val mine = message.senderId == myUserId
+                    val metadata = decryptedMessages[message.id]
+                    if (message.messageType == "media" && metadata != null &&
+                        message.id !in decryptedImages && message.id !in imageLoadErrors
+                    ) {
+                        LaunchedEffect(message.id, metadata) {
+                            val loaded = runCatching {
+                                withContext(Dispatchers.IO) {
+                                    val bytes = SignalMediaManager.decryptImage(context, conversation.id, message, metadata)
+                                    decodeImagePreview(bytes)
+                                }
+                            }
+                            if (loaded.isSuccess) {
+                                decryptedImages = decryptedImages + (message.id to loaded.getOrThrow())
+                            } else {
+                                imageLoadErrors = imageLoadErrors + message.id
+                            }
+                        }
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start
@@ -297,7 +307,7 @@ private fun ConversationScreen(
                                     )
                                 } else {
                                     Text(
-                                        "Не удалось загрузить изображение.",
+                                        if (message.id in imageLoadErrors) "Не удалось загрузить изображение." else "Загрузка изображения…",
                                         color = Muted,
                                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                                         fontSize = 13.sp
@@ -371,4 +381,18 @@ private fun ConversationScreen(
             }
         }
     }
+}
+
+private fun decodeImagePreview(bytes: ByteArray): androidx.compose.ui.graphics.ImageBitmap {
+    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+    var sampleSize = 1
+    while (options.outWidth / sampleSize > 1280 || options.outHeight / sampleSize > 1280) {
+        sampleSize *= 2
+    }
+    options.inSampleSize = sampleSize
+    options.inJustDecodeBounds = false
+    val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+        ?: throw IllegalStateException("Не удалось открыть изображение.")
+    return bitmap.asImageBitmap()
 }

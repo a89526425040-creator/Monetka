@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Base64
+import java.io.ByteArrayOutputStream
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -28,10 +29,8 @@ internal object SignalMediaManager {
         val resolver = context.contentResolver
         val mimeType = resolver.getType(uri)?.takeIf { it.startsWith("image/") }
             ?: throw IllegalArgumentException("Выбери файл изображения.")
-        val plaintext = resolver.openInputStream(uri)?.use { it.readBytes() }
-            ?: throw IllegalStateException("Не удалось прочитать изображение.")
+        val plaintext = readImageBytes(context, uri)
         require(plaintext.isNotEmpty()) { "Изображение пустое." }
-        require(plaintext.size <= MAX_PLAINTEXT_BYTES) { "Изображение слишком большое. Максимум 50 МБ." }
 
         val userId = ChatRepository.currentUserId()
         val messageId = UUID.randomUUID().toString()
@@ -91,6 +90,25 @@ internal object SignalMediaManager {
         return cipher.doFinal(encryptedBytes)
     }
 
+
+    private fun readImageBytes(context: Context, uri: Uri): ByteArray {
+        val output = ByteArrayOutputStream()
+        val input = context.contentResolver.openInputStream(uri)
+            ?: throw IllegalStateException("Не удалось прочитать изображение.")
+        input.use { stream ->
+            val buffer = ByteArray(8192)
+            var total = 0
+            while (true) {
+                val count = stream.read(buffer)
+                if (count < 0) break
+                total += count
+                require(total <= MAX_PLAINTEXT_BYTES) { "Изображение слишком большое. Максимум 50 МБ." }
+                output.write(buffer, 0, count)
+            }
+        }
+        return output.toByteArray()
+    }
+
     private fun displayName(context: Context, uri: Uri): String {
         return runCatching {
             context.queryName(uri)
@@ -132,12 +150,13 @@ internal object SignalMediaManager {
         val connection = (URL(BuildConfig.SUPABASE_URL.trimEnd('/') + path)
             .openConnection() as HttpURLConnection).apply {
             requestMethod = method
-            connectTimeout = 30000
-            readTimeout = 30000
+            connectTimeout = 60000
+            readTimeout = 60000
             setRequestProperty("apikey", BuildConfig.SUPABASE_PUBLISHABLE_KEY)
             setRequestProperty("Authorization", "Bearer $token")
             if (body != null) {
                 doOutput = true
+                setFixedLengthStreamingMode(body.size)
                 setRequestProperty("Content-Type", if (method == "DELETE") "application/json" else "application/octet-stream")
             }
         }
