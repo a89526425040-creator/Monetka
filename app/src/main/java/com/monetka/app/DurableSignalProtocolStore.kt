@@ -232,7 +232,7 @@ internal class DurableSignalProtocolStore(context: Context) : SignalProtocolStor
         val signed = loadSignedPreKeys().firstOrNull() ?: run {
             val pair = ECKeyPair.generate()
             val id = nextKeyId()
-            val signature = identity.getPrivateKey().calculateSignature(pair.getPublicKey().serialize())
+            val signature = identity.getPrivateKey().calculateSignature(pair.publicKey.serialize())
             SignedPreKeyRecord(id, System.currentTimeMillis(), pair, signature).also { storeSignedPreKey(id, it) }
         }
         val kyber = loadKyberPreKeys().firstOrNull() ?: run {
@@ -256,17 +256,17 @@ internal class DurableSignalProtocolStore(context: Context) : SignalProtocolStor
             val record = loadPreKey(id)
             SignalOneTimePublicKey(
                 id,
-                Base64.encodeToString(record.getKeyPair().getPublicKey().serialize(), Base64.NO_WRAP)
+                Base64.encodeToString(record.getKeyPair().publicKey.serialize(), Base64.NO_WRAP)
             )
         }
         return SignalLocalPublicKeys(
             registrationId = registrationId,
             identityPublicKey = Base64.encodeToString(identity.getPublicKey().serialize(), Base64.NO_WRAP),
             signedPreKeyId = signed.getId(),
-            signedPreKeyPublic = Base64.encodeToString(signed.getKeyPair().getPublicKey().serialize(), Base64.NO_WRAP),
+            signedPreKeyPublic = Base64.encodeToString(signed.getKeyPair().publicKey.serialize(), Base64.NO_WRAP),
             signedPreKeySignature = Base64.encodeToString(signed.getSignature(), Base64.NO_WRAP),
             kyberPreKeyId = kyber.getId(),
-            kyberPreKeyPublic = Base64.encodeToString(kyber.getKeyPair().getPublicKey().serialize(), Base64.NO_WRAP),
+            kyberPreKeyPublic = Base64.encodeToString(kyber.getKeyPair().publicKey.serialize(), Base64.NO_WRAP),
             kyberPreKeySignature = Base64.encodeToString(kyber.getSignature(), Base64.NO_WRAP),
             oneTimePreKeys = oneTime
         )
