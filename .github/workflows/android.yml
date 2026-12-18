@@ -29,6 +29,13 @@ jobs:
         with:
           gradle-version: "9.6.0"
 
+      - name: Install Android NDK
+        run: |
+          SDKMANAGER="$(find "${ANDROID_HOME}/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
+          test -x "$SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses || true
+          "$SDKMANAGER" "ndk;28.0.13004108"
+
 
       - name: Build APK
         run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
