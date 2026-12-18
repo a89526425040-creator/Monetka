@@ -190,3 +190,14 @@ create policy "Users can update their own devices"
   with check (user_id = (select auth.uid()));
 
 -- No anonymous access is granted. No client policy can read or write private keys.
+
+-- Explicit least-privilege Data API grants. RLS policies above remain the
+-- row-level authorization boundary for every authenticated operation.
+grant usage on schema public to authenticated;
+grant select, insert, update on public.profiles to authenticated;
+grant select, insert on public.conversations to authenticated;
+grant select, insert on public.conversation_members to authenticated;
+grant select, insert on public.messages to authenticated;
+grant select, insert, update on public.user_devices to authenticated;
+
+-- No grants are made to anon. Never place service_role credentials in the app.
