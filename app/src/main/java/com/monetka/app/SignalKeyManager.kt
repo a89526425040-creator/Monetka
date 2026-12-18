@@ -11,7 +11,22 @@ internal object SignalKeyManager {
     fun initialize(context: Context) {
         val store = DurableSignalProtocolStore(context.applicationContext)
         val keys = store.preparePublicKeys()
-        val deviceId = store.localDeviceId()
+        var deviceId = store.localDeviceId()
+        val existing = SignalKeyRepository.loadDeviceRegistration(deviceId)
+        if (existing != null) {
+            val matchesLocalPrivateKeys =
+                existing.optString("identity_public_key") == keys.identityPublicKey &&
+                existing.optInt("signed_prekey_id", -1) == keys.signedPreKeyId &&
+                existing.optString("signed_prekey_public") == keys.signedPreKeyPublic &&
+                existing.optInt("kyber_prekey_id", -1) == keys.kyberPreKeyId &&
+                existing.optString("kyber_prekey_public") == keys.kyberPreKeyPublic
+            if (!matchesLocalPrivateKeys) {
+                // The server advertised a key whose private counterpart is no longer
+                // in this installation. Retire that device ID and publish a fresh one.
+                SignalKeyRepository.revokeDevice(deviceId)
+                deviceId = store.rotateLocalDeviceId()
+            }
+        }
 
         val publishedDeviceId = SignalKeyRepository.publishDevice(
             deviceId = deviceId,
