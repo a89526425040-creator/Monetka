@@ -29,10 +29,26 @@ internal object SignalSessionManager {
         val peerUserId = ChatRepository.peerUserId(conversationId)
         val localAddress = SignalProtocolAddress(localUserId, 1)
         val remoteAddress = SignalProtocolAddress(peerUserId, 1)
+        val vault = SignalVault(context.applicationContext)
+
+        // Bind a cached Double Ratchet session to the exact remote device/key generation.
+        // This invalidates sessions created by older app versions that had no marker.
+        val remoteDevice = SignalKeyRepository.findActiveDevice(peerUserId)
+        val markerKey = "remote-session:" + Base64.encodeToString(
+            peerUserId.toByteArray(Charsets.UTF_8), Base64.NO_WRAP
+        )
+        val currentMarker = "${remoteDevice.deviceId}:${remoteDevice.signedPreKeyId}"
+        val previousMarker = vault.get(markerKey)?.toString(Charsets.UTF_8)
+        if (previousMarker != currentMarker) {
+            store.deleteSession(remoteAddress)
+            vault.put(markerKey, currentMarker.toByteArray(Charsets.UTF_8))
+        }
 
         if (!store.containsSession(remoteAddress)) {
-            val peerDeviceId = SignalKeyRepository.findActiveDeviceId(peerUserId)
-            val peerBundle = SignalKeyRepository.claimPeerBundle(peerDeviceId)
+            val peerBundle = SignalKeyRepository.claimPeerBundle(remoteDevice.deviceId)
+            check(peerBundle.signedPreKeyId == remoteDevice.signedPreKeyId) {
+                "Ключ собеседника изменился во время создания защищённой сессии. Повтори отправку."
+            }
             val preKeyBundle = SignalKeyRepository.toPreKeyBundle(peerBundle)
             SessionBuilder(store, remoteAddress, localAddress).process(preKeyBundle)
         }
