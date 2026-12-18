@@ -18,6 +18,7 @@ internal data class MonetkaMessagePreview(
     val senderId: String,
     val messageType: String,
     val encryptedPayload: String,
+    val attachmentPath: String?,
     val createdAt: String
 )
 
@@ -100,7 +101,7 @@ internal object ChatRepository {
 
     fun loadMessagePreviews(conversationId: String): List<MonetkaMessagePreview> {
         val rows = JSONArray(request(
-            "/rest/v1/messages?select=id,sender_id,message_type,encrypted_payload,created_at&conversation_id=eq.${enc(conversationId)}&order=created_at.asc&limit=100"
+            "/rest/v1/messages?select=id,sender_id,message_type,encrypted_payload,attachment_path,created_at&conversation_id=eq.${enc(conversationId)}&order=created_at.asc&limit=100"
         ))
         return (0 until rows.length()).map { index ->
             val row = rows.getJSONObject(index)
@@ -109,6 +110,7 @@ internal object ChatRepository {
                 senderId = row.getString("sender_id"),
                 messageType = row.optString("message_type", "text"),
                 encryptedPayload = row.getString("encrypted_payload"),
+                attachmentPath = row.optString("attachment_path").takeIf { it.isNotBlank() && it != "null" },
                 createdAt = row.optString("created_at")
             )
         }
@@ -124,14 +126,15 @@ internal object ChatRepository {
         return rows.getJSONObject(0).getString("user_id")
     }
 
-    fun sendEncryptedMessage(conversationId: String, clientMessageId: String, encryptedPayload: String) {
+    fun sendEncryptedMessage(conversationId: String, clientMessageId: String, encryptedPayload: String, messageType: String = "text", attachmentPath: String? = null) {
         val body = JSONArray().put(
             JSONObject()
                 .put("conversation_id", conversationId)
                 .put("sender_id", currentUserId())
                 .put("client_message_id", clientMessageId)
-                .put("message_type", "text")
+                .put("message_type", messageType)
                 .put("encrypted_payload", encryptedPayload)
+                .apply { if (attachmentPath != null) put("attachment_path", attachmentPath) }
         )
         request("/rest/v1/messages", "POST", body.toString(), "return=minimal")
     }
