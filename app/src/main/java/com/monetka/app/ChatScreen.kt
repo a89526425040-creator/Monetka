@@ -276,18 +276,21 @@ private fun ConversationScreen(
                         message.id !in decryptedImages && message.id !in imageLoadErrors
                     ) {
                         LaunchedEffect(message.id, metadata) {
-                            val loaded = runCatching {
-                                withContext(Dispatchers.IO) {
+                            try {
+                                val image = withContext(Dispatchers.IO) {
                                     val bytes = SignalMediaManager.decryptImage(context, conversation.id, message, metadata)
                                     decodeImagePreview(bytes)
                                 }
-                            }
-                            if (loaded.isSuccess) {
-                                decryptedImages = decryptedImages + (message.id to loaded.getOrThrow())
-                            } else {
-                                imageLoadErrors = imageLoadErrors + (message.id to (loaded.exceptionOrNull()?.let { cause ->
-                                    (cause.message ?: cause.javaClass.simpleName).replace(Regex("\\s+"), " ").take(180)
-                                } ?: "Неизвестная ошибка"))
+                                decryptedImages = decryptedImages + (message.id to image)
+                                imageLoadErrors = imageLoadErrors - message.id
+                            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                // LazyColumn may dispose an off-screen item. Cancellation is normal;
+                                // do not store it as a permanent image-loading failure.
+                                throw cancelled
+                            } catch (cause: Exception) {
+                                imageLoadErrors = imageLoadErrors + (message.id to
+                                    ((cause.message ?: cause.javaClass.simpleName)
+                                        .replace(Regex("\\s+"), " ").take(180)))
                             }
                         }
                     }
