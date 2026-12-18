@@ -56,8 +56,9 @@ val signalNdkStrip = file(
     "${System.getenv("ANDROID_HOME") ?: System.getenv("ANDROID_SDK_ROOT") ?: error("Android SDK path is missing")}/ndk/28.0.13004108/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
 )
 
-tasks.named("stripDebugDebugSymbols").configure {
-    doLast {
+tasks.configureEach {
+    if (name == "stripDebugDebugSymbols") {
+        doLast {
         val nativeOutput = layout.buildDirectory.dir("intermediates/stripped_native_libs/debug").get().asFile
         val signalLibraries = fileTree(nativeOutput).matching { include("**/libsignal_jni.so") }.files
         check(signalLibraries.isNotEmpty()) { "Stripped Signal native library was not found." }
