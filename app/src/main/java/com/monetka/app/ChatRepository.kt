@@ -18,6 +18,7 @@ internal data class MonetkaMessagePreview(
     val senderId: String,
     val messageType: String,
     val encryptedPayload: String,
+    val clientMessageId: String,
     val attachmentPath: String?,
     val createdAt: String
 )
@@ -101,7 +102,7 @@ internal object ChatRepository {
 
     fun loadMessagePreviews(conversationId: String): List<MonetkaMessagePreview> {
         val rows = JSONArray(request(
-            "/rest/v1/messages?select=id,sender_id,message_type,encrypted_payload,attachment_path,created_at&conversation_id=eq.${enc(conversationId)}&order=created_at.asc&limit=100"
+            "/rest/v1/messages?select=id,sender_id,client_message_id,message_type,encrypted_payload,attachment_path,created_at&conversation_id=eq.${enc(conversationId)}&order=created_at.asc&limit=100"
         ))
         return (0 until rows.length()).map { index ->
             val row = rows.getJSONObject(index)
@@ -110,6 +111,7 @@ internal object ChatRepository {
                 senderId = row.getString("sender_id"),
                 messageType = row.optString("message_type", "text"),
                 encryptedPayload = row.getString("encrypted_payload"),
+                clientMessageId = row.getString("client_message_id"),
                 attachmentPath = row.optString("attachment_path").takeIf { it.isNotBlank() && it != "null" },
                 createdAt = row.optString("created_at")
             )

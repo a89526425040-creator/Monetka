@@ -60,7 +60,7 @@ internal object SignalSessionManager {
     ): String {
         val vault = SignalVault(context.applicationContext)
         if (message.senderId == localUserId) {
-            val cached = vault.get(CACHE_PREFIX + message.id)
+            val cached = vault.get(CACHE_PREFIX + message.clientMessageId)
                 ?: throw IllegalStateException("Локальная копия отправленного сообщения недоступна.")
             return String(cached, Charsets.UTF_8)
         }
