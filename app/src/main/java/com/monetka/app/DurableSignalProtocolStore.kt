@@ -42,8 +42,8 @@ internal data class SignalLocalPublicKeys(
  * encrypted by SignalVault before persistence. Only public identity keys are
  * exposed to the server by SignalKeyRepository.
  */
-internal class DurableSignalProtocolStore(context: Context) : SignalProtocolStore {
-    private val vault = SignalVault(context)
+internal class DurableSignalProtocolStore(context: Context, userId: String) : SignalProtocolStore {
+    private val vault = SignalVault(context, userId)
 
     private val localIdentityKeyPair: IdentityKeyPair by lazy {
         val saved = vault.get(LOCAL_IDENTITY_KEY)

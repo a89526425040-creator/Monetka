@@ -24,12 +24,12 @@ internal object SignalSessionManager {
         plaintext: String
     ): String {
         require(plaintext.isNotBlank()) { "Сообщение пустое." }
-        val store = DurableSignalProtocolStore(context.applicationContext)
         val localUserId = ChatRepository.currentUserId()
+        val store = DurableSignalProtocolStore(context.applicationContext, localUserId)
         val peerUserId = ChatRepository.peerUserId(conversationId)
         val localAddress = SignalProtocolAddress(localUserId, 1)
         val remoteAddress = SignalProtocolAddress(peerUserId, 1)
-        val vault = SignalVault(context.applicationContext)
+        val vault = SignalVault(context.applicationContext, localUserId)
 
         // Bind a cached Double Ratchet session to the exact remote device/key generation.
         // This invalidates sessions created by older app versions that had no marker.
@@ -61,7 +61,7 @@ internal object SignalSessionManager {
             .put("ciphertext", Base64.encodeToString(encrypted.serialize(), Base64.NO_WRAP))
             .toString()
 
-        SignalVault(context.applicationContext).put(
+        SignalVault(context.applicationContext, ChatRepository.currentUserId()).put(
             CACHE_PREFIX + messageId,
             plaintext.toByteArray(Charsets.UTF_8)
         )
@@ -81,7 +81,7 @@ internal object SignalSessionManager {
         message: MonetkaMessagePreview,
         localUserId: String
     ): String {
-        val vault = SignalVault(context.applicationContext)
+        val vault = SignalVault(context.applicationContext, localUserId)
         if (message.senderId == localUserId) {
             val cached = vault.get(CACHE_PREFIX + message.clientMessageId)
                 ?: vault.get(CACHE_PREFIX + message.id)
@@ -89,7 +89,7 @@ internal object SignalSessionManager {
             return String(cached, Charsets.UTF_8)
         }
 
-        val store = DurableSignalProtocolStore(context.applicationContext)
+        val store = DurableSignalProtocolStore(context.applicationContext, localUserId)
         val localAddress = SignalProtocolAddress(localUserId, 1)
         val remoteAddress = SignalProtocolAddress(message.senderId, 1)
         val envelope = JSONObject(message.encryptedPayload)

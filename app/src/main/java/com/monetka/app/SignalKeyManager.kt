@@ -9,8 +9,8 @@ import android.content.Context
 internal object SignalKeyManager {
     @Synchronized
     fun initialize(context: Context) {
-        val store = DurableSignalProtocolStore(context.applicationContext)
         val userId = ChatRepository.currentUserId()
+        val store = DurableSignalProtocolStore(context.applicationContext, userId)
         val keys = store.preparePublicKeys()
         var deviceId = store.localDeviceId(userId)
         val existing = SignalKeyRepository.loadDeviceRegistration(deviceId)

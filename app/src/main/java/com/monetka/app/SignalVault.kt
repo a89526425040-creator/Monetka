@@ -21,9 +21,10 @@ import javax.crypto.spec.GCMParameterSpec
  * This vault is a persistence building block; it does not by itself implement
  * Signal's IdentityKeyStore/PreKeyStore/SessionStore interfaces.
  */
-internal class SignalVault(context: Context) {
+internal class SignalVault(context: Context, userId: String) {
+    private val namespace = userNamespace(userId)
     private val preferences = context.applicationContext.getSharedPreferences(
-        PREFERENCES_NAME,
+        "${PREFERENCES_NAME}_${namespace}",
         Context.MODE_PRIVATE
     )
 
@@ -77,12 +78,12 @@ internal class SignalVault(context: Context) {
 
     private fun getOrCreateKey(): SecretKey {
         val keyStore = KeyStore.getInstance(ANDROID_KEY_STORE).apply { load(null) }
-        (keyStore.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
+        (keyStore.getKey("${KEY_ALIAS}_${namespace}", null) as? SecretKey)?.let { return it }
 
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEY_STORE)
         generator.init(
             KeyGenParameterSpec.Builder(
-                KEY_ALIAS,
+                "${KEY_ALIAS}_${namespace}",
                 KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
             )
                 .setKeySize(256)
@@ -92,6 +93,13 @@ internal class SignalVault(context: Context) {
                 .build()
         )
         return generator.generateKey()
+    }
+
+    private fun userNamespace(userId: String): String {
+        require(userId.isNotBlank()) { "Signal vault requires an authenticated user." }
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(userId.toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }
     }
 
     private companion object {
