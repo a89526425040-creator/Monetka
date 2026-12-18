@@ -74,6 +74,7 @@ tasks.configureEach {
             check(exitCode == 0) { "Could not strip ${library.name}: $output" }
             logger.lifecycle("Stripped ${library.name}: ${library.length()} bytes")
         }
+        }
     }
 }
 
