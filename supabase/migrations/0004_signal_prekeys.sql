@@ -104,3 +104,31 @@ $$;
 
 revoke all on function public.claim_signal_prekey(uuid) from public;
 grant execute on function public.claim_signal_prekey(uuid) to authenticated;
+
+
+-- Reassert the correct two-folder layout for objects:
+-- <conversation_id>/<uploader_user_id>/<filename>.
+drop policy if exists "Conversation members can read media" on storage.objects;
+create policy "Conversation members can read media"
+on storage.objects
+for select
+to authenticated
+using (
+  bucket_id = 'chat-media'
+  and array_length(storage.foldername(name), 1) >= 2
+  and (storage.foldername(name))[1] ~* '^[0-9a-f-]{36}$'
+  and public.is_conversation_member(((storage.foldername(name))[1])::uuid)
+);
+
+drop policy if exists "Uploaders can delete own conversation media" on storage.objects;
+create policy "Uploaders can delete own conversation media"
+on storage.objects
+for delete
+to authenticated
+using (
+  bucket_id = 'chat-media'
+  and array_length(storage.foldername(name), 1) >= 2
+  and (storage.foldername(name))[1] ~* '^[0-9a-f-]{36}$'
+  and (storage.foldername(name))[2] = (select auth.uid())::text
+  and public.is_conversation_member(((storage.foldername(name))[1])::uuid)
+);
