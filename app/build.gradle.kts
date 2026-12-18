@@ -6,6 +6,7 @@ plugins {
 android {
     namespace = "com.monetka.app"
     compileSdk = 35
+    ndkVersion = "28.0.13004108"
 
     defaultConfig {
         applicationId = "com.monetka.app"
