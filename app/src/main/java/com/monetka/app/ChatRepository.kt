@@ -128,7 +128,7 @@ internal object ChatRepository {
         return rows.getJSONObject(0).getString("user_id")
     }
 
-    fun sendEncryptedMessage(conversationId: String, clientMessageId: String, encryptedPayload: String, messageType: String = "text", attachmentPath: String? = null) {
+    fun sendEncryptedMessage(conversationId: String, clientMessageId: String, encryptedPayload: String, messageType: String = "text", attachmentPath: String? = null): String {
         val body = JSONArray().put(
             JSONObject()
                 .put("conversation_id", conversationId)
@@ -138,7 +138,9 @@ internal object ChatRepository {
                 .put("encrypted_payload", encryptedPayload)
                 .apply { if (attachmentPath != null) put("attachment_path", attachmentPath) }
         )
-        request("/rest/v1/messages", "POST", body.toString(), "return=minimal")
+        val inserted = JSONArray(request("/rest/v1/messages", "POST", body.toString(), "return=representation"))
+        if (inserted.length() == 0) throw IllegalStateException("Сервер не вернул ID отправленного сообщения.")
+        return inserted.getJSONObject(0).getString("id")
     }
 
     fun currentUserId(): String = JSONObject(request("/auth/v1/user")).getString("id")
