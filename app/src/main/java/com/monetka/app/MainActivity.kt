@@ -1,6 +1,13 @@
 package com.monetka.app
 
 import android.os.Bundle
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -184,6 +191,9 @@ private fun CommunitiesScreen() {
 
 @Composable
 private fun SettingsScreen() {
+    var connectionStatus by remember { mutableStateOf("Не проверено") }
+    var checking by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxSize().padding(22.dp)) {
         Text("Настройки", color = Ink, fontSize = 28.sp, fontWeight = FontWeight.Bold)
         Text(
@@ -191,5 +201,29 @@ private fun SettingsScreen() {
             color = Muted,
             modifier = Modifier.padding(top = 10.dp)
         )
+        Text(
+            "Подключение к серверу: $connectionStatus",
+            color = Ink,
+            modifier = Modifier.padding(top = 22.dp)
+        )
+        Button(
+            onClick = {
+                scope.launch {
+                    checking = true
+                    connectionStatus = try {
+                        withContext(Dispatchers.IO) { SupabaseConnection.check() }
+                        "Соединение с Supabase успешно"
+                    } catch (error: Exception) {
+                        "Ошибка соединения: ${error.message ?: "неизвестная ошибка"}"
+                    }
+                    checking = false
+                }
+            },
+            enabled = !checking,
+            modifier = Modifier.padding(top = 10.dp)
+        ) {
+            if (checking) CircularProgressIndicator(modifier = Modifier.size(18.dp))
+            else Text("Проверить соединение")
+        }
     }
 }
