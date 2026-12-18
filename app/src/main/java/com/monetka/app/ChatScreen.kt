@@ -367,7 +367,8 @@ private fun ConversationScreen(
                                     SignalSessionManager.encrypt(context, conversation.id, messageId, text)
                                 }
                                 withContext(Dispatchers.IO) {
-                                    ChatRepository.sendEncryptedMessage(conversation.id, messageId, encrypted)
+                                    val serverMessageId = ChatRepository.sendEncryptedMessage(conversation.id, messageId, encrypted)
+                                    SignalSessionManager.cacheLocalCopy(context, serverMessageId, text)
                                 }
                                 draft = ""
                                 refreshMessages()
