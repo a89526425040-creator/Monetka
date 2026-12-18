@@ -1,0 +1,84 @@
+package com.monetka.app
+
+import android.content.Context
+import android.util.Base64
+import org.json.JSONObject
+import org.signal.libsignal.protocol.SessionBuilder
+import org.signal.libsignal.protocol.SessionCipher
+import org.signal.libsignal.protocol.SignalProtocolAddress
+import org.signal.libsignal.protocol.message.CiphertextMessage
+import org.signal.libsignal.protocol.message.PreKeySignalMessage
+import org.signal.libsignal.protocol.message.SignalMessage
+
+/**
+ * Signal PQXDH session establishment and Double Ratchet message encryption.
+ * Only serialized ciphertext envelopes are returned to the network layer.
+ */
+internal object SignalSessionManager {
+    private const val CACHE_PREFIX = "message-cache:"
+
+    fun encrypt(
+        context: Context,
+        conversationId: String,
+        messageId: String,
+        plaintext: String
+    ): String {
+        require(plaintext.isNotBlank()) { "Сообщение пустое." }
+        val store = DurableSignalProtocolStore(context.applicationContext)
+        val localUserId = ChatRepository.currentUserId()
+        val peerUserId = ChatRepository.peerUserId(conversationId)
+        val localAddress = SignalProtocolAddress(localUserId, 1)
+        val remoteAddress = SignalProtocolAddress(peerUserId, 1)
+
+        if (!store.containsSession(remoteAddress)) {
+            val peerDeviceId = SignalKeyRepository.findActiveDeviceId(peerUserId)
+            val peerBundle = SignalKeyRepository.claimPeerBundle(peerDeviceId)
+            val preKeyBundle = SignalKeyRepository.toPreKeyBundle(peerBundle)
+            SessionBuilder(store, remoteAddress, localAddress).process(preKeyBundle)
+        }
+
+        val encrypted = SessionCipher(store, localAddress, remoteAddress)
+            .encrypt(plaintext.toByteArray(Charsets.UTF_8))
+        val envelope = JSONObject()
+            .put("version", 1)
+            .put("ciphertext_type", encrypted.type)
+            .put("ciphertext", Base64.encodeToString(encrypted.serialize(), Base64.NO_WRAP))
+            .toString()
+
+        SignalVault(context.applicationContext).put(
+            CACHE_PREFIX + messageId,
+            plaintext.toByteArray(Charsets.UTF_8)
+        )
+        return envelope
+    }
+
+    fun decrypt(
+        context: Context,
+        conversationId: String,
+        message: MonetkaMessagePreview,
+        localUserId: String
+    ): String {
+        val vault = SignalVault(context.applicationContext)
+        if (message.senderId == localUserId) {
+            val cached = vault.get(CACHE_PREFIX + message.id)
+                ?: throw IllegalStateException("Локальная копия отправленного сообщения недоступна.")
+            return String(cached, Charsets.UTF_8)
+        }
+
+        val store = DurableSignalProtocolStore(context.applicationContext)
+        val localAddress = SignalProtocolAddress(localUserId, 1)
+        val remoteAddress = SignalProtocolAddress(message.senderId, 1)
+        val envelope = JSONObject(message.encryptedPayload)
+        require(envelope.optInt("version") == 1) { "Неизвестный формат зашифрованного сообщения." }
+        val ciphertext = Base64.decode(envelope.getString("ciphertext"), Base64.NO_WRAP)
+        val cipher = SessionCipher(store, localAddress, remoteAddress)
+
+        val plaintext = when (envelope.getInt("ciphertext_type")) {
+            CiphertextMessage.PREKEY_TYPE -> cipher.decrypt(PreKeySignalMessage(ciphertext))
+            CiphertextMessage.WHISPER_TYPE -> cipher.decrypt(SignalMessage(ciphertext))
+            else -> throw IllegalStateException("Неподдерживаемый тип Signal-сообщения.")
+        }
+        vault.put(CACHE_PREFIX + message.id, plaintext)
+        return String(plaintext, Charsets.UTF_8)
+    }
+}
