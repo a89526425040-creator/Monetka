@@ -17,6 +17,7 @@ internal data class MonetkaMessagePreview(
     val id: String,
     val senderId: String,
     val messageType: String,
+    val encryptedPayload: String,
     val createdAt: String
 )
 
@@ -25,19 +26,25 @@ internal data class MonetkaMessagePreview(
  * Message sending/decryption stays disabled until the Signal session layer is complete.
  */
 internal object ChatRepository {
-    private fun request(path: String): String {
+    private fun request(path: String, method: String = "GET", payload: String? = null, prefer: String? = null): String {
         val token = SessionStore.accessToken()
             ?: throw IllegalStateException("Сессия истекла. Войди через Google ещё раз.")
         val connection = (URL(BuildConfig.SUPABASE_URL.trimEnd('/') + path)
             .openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
+            requestMethod = method
             connectTimeout = 15000
             readTimeout = 15000
             setRequestProperty("apikey", BuildConfig.SUPABASE_PUBLISHABLE_KEY)
             setRequestProperty("Authorization", "Bearer $token")
             setRequestProperty("Accept", "application/json")
+            if (payload != null) {
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json")
+            }
+            if (prefer != null) setRequestProperty("Prefer", prefer)
         }
         try {
+            if (payload != null) connection.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
             val code = connection.responseCode
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
             val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
@@ -93,7 +100,7 @@ internal object ChatRepository {
 
     fun loadMessagePreviews(conversationId: String): List<MonetkaMessagePreview> {
         val rows = JSONArray(request(
-            "/rest/v1/messages?select=id,sender_id,message_type,created_at&conversation_id=eq.${enc(conversationId)}&order=created_at.asc&limit=100"
+            "/rest/v1/messages?select=id,sender_id,message_type,encrypted_payload,created_at&conversation_id=eq.${enc(conversationId)}&order=created_at.asc&limit=100"
         ))
         return (0 until rows.length()).map { index ->
             val row = rows.getJSONObject(index)
@@ -101,9 +108,32 @@ internal object ChatRepository {
                 id = row.getString("id"),
                 senderId = row.getString("sender_id"),
                 messageType = row.optString("message_type", "text"),
+                encryptedPayload = row.getString("encrypted_payload"),
                 createdAt = row.optString("created_at")
             )
         }
+    }
+
+
+    fun peerUserId(conversationId: String): String {
+        val me = currentUserId()
+        val rows = JSONArray(request(
+            "/rest/v1/conversation_members?select=user_id&conversation_id=eq.${enc(conversationId)}&user_id=neq.${enc(me)}&limit=1"
+        ))
+        if (rows.length() == 0) throw IllegalStateException("Не найден собеседник в этом диалоге.")
+        return rows.getJSONObject(0).getString("user_id")
+    }
+
+    fun sendEncryptedMessage(conversationId: String, clientMessageId: String, encryptedPayload: String) {
+        val body = JSONArray().put(
+            JSONObject()
+                .put("conversation_id", conversationId)
+                .put("sender_id", currentUserId())
+                .put("client_message_id", clientMessageId)
+                .put("message_type", "text")
+                .put("encrypted_payload", encryptedPayload)
+        )
+        request("/rest/v1/messages", "POST", body.toString(), "return=minimal")
     }
 
     fun currentUserId(): String = JSONObject(request("/auth/v1/user")).getString("id")
