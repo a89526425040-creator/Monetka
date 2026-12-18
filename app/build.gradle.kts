@@ -13,6 +13,9 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
+        ndk {
+            abiFilters += setOf("arm64-v8a")
+        }
     }
 
     buildFeatures {
@@ -25,8 +28,11 @@ android {
     }
 
     packaging {
+        jniLibs {
+            excludes += setOf("**/libsignal_jni_testing.so")
+        }
         resources {
-            excludes += setOf("libsignal_jni*.dylib", "signal_jni*.dll", "libsignal_jni_testing.so")
+            excludes += setOf("libsignal_jni*.dylib", "signal_jni*.dll")
         }
     }
 
