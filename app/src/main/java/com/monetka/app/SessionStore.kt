@@ -29,6 +29,8 @@ object SessionStore {
             .apply()
     }
 
+    fun accessToken(): String? = runCatching { prefs().getString("access", null)?.let(::decrypt) }.getOrNull()
+
     fun clear() {
         prefs().edit().remove("access").remove("refresh").remove("pkce_verifier").apply()
     }
