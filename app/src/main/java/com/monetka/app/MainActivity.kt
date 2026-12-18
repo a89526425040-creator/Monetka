@@ -52,6 +52,7 @@ private val Muted = Color(0xFF77736B)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        SessionStore.initialize(applicationContext)
         setContent {
             MaterialTheme {
                 MonetkaApp()
