@@ -30,7 +30,7 @@ for select
 to authenticated
 using (
   bucket_id = 'chat-media'
-  and array_length(storage.foldername(name), 1) >= 3
+  and array_length(storage.foldername(name), 1) >= 2
   and (storage.foldername(name))[1] ~* '^[0-9a-f-]{36}$'
   and public.is_conversation_member(((storage.foldername(name))[1])::uuid)
 );
