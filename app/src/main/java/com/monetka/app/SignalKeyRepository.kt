@@ -73,7 +73,7 @@ internal object SignalKeyRepository {
 
     fun loadDeviceRegistration(deviceId: String): JSONObject? {
         val rows = JSONArray(request(
-            "/rest/v1/user_devices?select=id,identity_public_key,signed_prekey_id,signed_prekey_public,kyber_prekey_id,kyber_prekey_public& id=eq.${enc(deviceId)}&limit=1".replace("& id=", "&id=")
+            "/rest/v1/user_devices?select=id,identity_public_key,signed_prekey_id,signed_prekey_public,kyber_prekey_id,kyber_prekey_public&id=eq.${enc(deviceId)}&limit=1"
         ))
         return rows.optJSONObject(0)
     }
