@@ -273,8 +273,9 @@ internal class DurableSignalProtocolStore(context: Context) : SignalProtocolStor
     }
 
     @Synchronized
-    fun localDeviceId(): String {
-        val key = "local:device-id"
+    fun localDeviceId(userId: String): String {
+        require(userId.isNotBlank()) { "Не удалось определить пользователя для Signal-устройства." }
+        val key = "local:device-id:$userId"
         val existing = vault.get(key)?.toString(Charsets.UTF_8)
         if (!existing.isNullOrBlank()) return existing
         val created = UUID.randomUUID().toString()
@@ -283,9 +284,10 @@ internal class DurableSignalProtocolStore(context: Context) : SignalProtocolStor
     }
 
     @Synchronized
-    fun rotateLocalDeviceId(): String {
+    fun rotateLocalDeviceId(userId: String): String {
+        require(userId.isNotBlank()) { "Не удалось определить пользователя для Signal-устройства." }
         val created = UUID.randomUUID().toString()
-        vault.put("local:device-id", created.toByteArray(Charsets.UTF_8))
+        vault.put("local:device-id:$userId", created.toByteArray(Charsets.UTF_8))
         return created
     }
 

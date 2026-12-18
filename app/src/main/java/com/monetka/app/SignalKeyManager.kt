@@ -10,11 +10,13 @@ internal object SignalKeyManager {
     @Synchronized
     fun initialize(context: Context) {
         val store = DurableSignalProtocolStore(context.applicationContext)
+        val userId = ChatRepository.currentUserId()
         val keys = store.preparePublicKeys()
-        var deviceId = store.localDeviceId()
+        var deviceId = store.localDeviceId(userId)
         val existing = SignalKeyRepository.loadDeviceRegistration(deviceId)
         if (existing != null) {
-            val matchesLocalPrivateKeys =
+            val belongsToCurrentUser = existing.optString("user_id") == userId
+            val matchesLocalPrivateKeys = belongsToCurrentUser &&
                 existing.optString("identity_public_key") == keys.identityPublicKey &&
                 existing.optInt("signed_prekey_id", -1) == keys.signedPreKeyId &&
                 existing.optString("signed_prekey_public") == keys.signedPreKeyPublic &&
@@ -23,8 +25,8 @@ internal object SignalKeyManager {
             if (!matchesLocalPrivateKeys) {
                 // The server advertised a key whose private counterpart is no longer
                 // in this installation. Retire that device ID and publish a fresh one.
-                SignalKeyRepository.revokeDevice(deviceId)
-                deviceId = store.rotateLocalDeviceId()
+                if (belongsToCurrentUser) SignalKeyRepository.revokeDevice(deviceId)
+                deviceId = store.rotateLocalDeviceId(userId)
             }
         }
 
