@@ -11,6 +11,11 @@ import org.signal.libsignal.protocol.ecc.ECPublicKey
 import org.signal.libsignal.protocol.kem.KEMPublicKey
 import org.signal.libsignal.protocol.state.PreKeyBundle
 
+internal data class SignalActiveDevice(
+    val deviceId: String,
+    val signedPreKeyId: Int
+)
+
 internal data class SignalPublicBundle(
     val deviceId: String,
     val userId: String,
@@ -86,6 +91,8 @@ internal object SignalKeyRepository {
             .put("id", deviceId)
             .put("user_id", userId)
             .put("device_label", "Android device")
+            .put("last_seen_at", java.time.Instant.now().toString())
+            .put("revoked_at", JSONObject.NULL)
             .put("registration_id", registrationId)
             .put("identity_public_key", identityPublicKey)
             .put("signed_prekey_id", signedPreKeyId)
@@ -142,14 +149,18 @@ internal object SignalKeyRepository {
     }
 
 
-    fun findActiveDeviceId(userId: String): String {
+    fun findActiveDevice(userId: String): SignalActiveDevice {
         val rows = JSONArray(request(
-            "/rest/v1/user_devices?select=id&user_id=eq.${enc(userId)}&revoked_at=is.null&order=last_seen_at.desc&limit=1"
+            "/rest/v1/user_devices?select=id,signed_prekey_id&user_id=eq.${enc(userId)}&revoked_at=is.null&order=last_seen_at.desc&limit=1"
         ))
         if (rows.length() == 0) {
             throw IllegalStateException("У собеседника ещё нет зарегистрированного устройства Monetka с Signal-ключами.")
         }
-        return rows.getJSONObject(0).getString("id")
+        val row = rows.getJSONObject(0)
+        return SignalActiveDevice(
+            deviceId = row.getString("id"),
+            signedPreKeyId = row.getInt("signed_prekey_id")
+        )
     }
 
     fun toPreKeyBundle(bundle: SignalPublicBundle): PreKeyBundle {
