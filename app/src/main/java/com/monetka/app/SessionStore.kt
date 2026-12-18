@@ -16,13 +16,31 @@ object SessionStore {
     private lateinit var appContext: Context
 
     fun initialize(context: Context) { appContext = context.applicationContext }
-    fun hasSession(): Boolean = prefs().contains("access")
+
+    fun hasSession(): Boolean {
+        val encrypted = prefs().getString("access", null) ?: return false
+        return runCatching { decrypt(encrypted).isNotBlank() }.getOrDefault(false)
+    }
 
     fun save(access: String, refresh: String) {
         prefs().edit()
             .putString("access", encrypt(access))
             .putString("refresh", encrypt(refresh))
             .apply()
+    }
+
+    fun clear() {
+        prefs().edit().remove("access").remove("refresh").remove("pkce_verifier").apply()
+    }
+
+    fun savePkceVerifier(verifier: String) {
+        prefs().edit().putString("pkce_verifier", verifier).apply()
+    }
+
+    fun takePkceVerifier(): String? {
+        val value = prefs().getString("pkce_verifier", null)
+        prefs().edit().remove("pkce_verifier").apply()
+        return value
     }
 
     private fun encrypt(value: String): String {
@@ -32,19 +50,24 @@ object SessionStore {
         return Base64.encodeToString(cipher.iv + encrypted, Base64.NO_WRAP)
     }
 
+    private fun decrypt(value: String): String {
+        val bytes = Base64.decode(value, Base64.NO_WRAP)
+        val iv = bytes.copyOfRange(0, 12)
+        val encrypted = bytes.copyOfRange(12, bytes.size)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(128, iv))
+        return String(cipher.doFinal(encrypted), Charsets.UTF_8)
+    }
+
     private fun secretKey(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (ks.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
-        generator.init(
-            KeyGenParameterSpec.Builder(
-                KEY_ALIAS,
-                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
-            ).setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .setRandomizedEncryptionRequired(true)
-                .build()
-        )
+        generator.init(KeyGenParameterSpec.Builder(KEY_ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setRandomizedEncryptionRequired(true)
+            .build())
         return generator.generateKey()
     }
 
