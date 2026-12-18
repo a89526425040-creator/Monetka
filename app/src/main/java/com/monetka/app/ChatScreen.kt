@@ -1,5 +1,10 @@
 package com.monetka.app
 
+import android.graphics.BitmapFactory
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -9,8 +14,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -38,6 +45,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -162,6 +171,7 @@ private fun ConversationScreen(
     val scope = rememberCoroutineScope()
     var messages by remember(conversation.id) { mutableStateOf<List<MonetkaMessagePreview>>(emptyList()) }
     var decryptedMessages by remember(conversation.id) { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var decryptedImages by remember(conversation.id) { mutableStateOf<Map<String, androidx.compose.ui.graphics.ImageBitmap>>(emptyMap()) }
     var myUserId by remember(conversation.id) { mutableStateOf("") }
     var loading by remember(conversation.id) { mutableStateOf(true) }
     var sending by remember { mutableStateOf(false) }
@@ -180,12 +190,24 @@ private fun ConversationScreen(
                 }
                 myUserId = result.first
                 messages = result.second
-                decryptedMessages = withContext(Dispatchers.IO) {
+                val decrypted = withContext(Dispatchers.IO) {
                     result.second.associate { message ->
                         message.id to runCatching {
                             SignalSessionManager.decrypt(context, conversation.id, message, result.first)
                         }.getOrElse { "Не удалось расшифровать это сообщение." }
                     }
+                }
+                decryptedMessages = decrypted
+                decryptedImages = withContext(Dispatchers.IO) {
+                    result.second.filter { it.messageType == "media" }.mapNotNull { message ->
+                        val metadata = decrypted[message.id] ?: return@mapNotNull null
+                        runCatching {
+                            val bytes = SignalMediaManager.decryptImage(context, conversation.id, message, metadata)
+                            val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                                ?: throw IllegalStateException("Не удалось открыть изображение.")
+                            message.id to bitmap.asImageBitmap()
+                        }.getOrNull()
+                    }.toMap()
                 }
             } catch (e: Exception) {
                 error = e.message ?: "Не удалось загрузить сообщения"
@@ -194,6 +216,28 @@ private fun ConversationScreen(
             }
         }
     }
+
+    val photoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+        onResult = { uri ->
+            if (uri != null) {
+                sending = true
+                sendError = ""
+                scope.launch {
+                    try {
+                        withContext(Dispatchers.IO) {
+                            SignalMediaManager.sendImage(context, conversation.id, uri)
+                        }
+                        refreshMessages()
+                    } catch (e: Exception) {
+                        sendError = e.message ?: "Не удалось отправить изображение."
+                    } finally {
+                        sending = false
+                    }
+                }
+            }
+        }
+    )
 
     LaunchedEffect(conversation.id) { refreshMessages() }
 
@@ -241,12 +285,32 @@ private fun ConversationScreen(
                             ),
                             shape = RoundedCornerShape(14.dp)
                         ) {
-                            Text(
-                                decryptedMessages[message.id] ?: "Загрузка…",
-                                color = Ink,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                fontSize = 13.sp
-                            )
+                            if (message.messageType == "media") {
+                                val image = decryptedImages[message.id]
+                                if (image != null) {
+                                    Image(
+                                        bitmap = image,
+                                        contentDescription = "Зашифрованное изображение",
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier.widthIn(max = 260.dp).heightIn(max = 320.dp)
+                                            .padding(6.dp)
+                                    )
+                                } else {
+                                    Text(
+                                        "Не удалось загрузить изображение.",
+                                        color = Muted,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                        fontSize = 13.sp
+                                    )
+                                }
+                            } else {
+                                Text(
+                                    decryptedMessages[message.id] ?: "Загрузка…",
+                                    color = Ink,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                    fontSize = 13.sp
+                                )
+                            }
                         }
                     }
                 }
@@ -258,6 +322,15 @@ private fun ConversationScreen(
                 Spacer(Modifier.size(6.dp))
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
+                Button(
+                    enabled = !sending,
+                    onClick = {
+                        photoPicker.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    }
+                ) { Text("Фото") }
+                Spacer(Modifier.size(6.dp))
                 OutlinedTextField(
                     value = draft,
                     onValueChange = { draft = it },
