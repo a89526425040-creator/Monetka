@@ -51,7 +51,7 @@ internal object SignalMediaManager {
                 .put("key", Base64.encodeToString(key, Base64.NO_WRAP))
                 .put("iv", Base64.encodeToString(iv, Base64.NO_WRAP))
                 .put("mime_type", mimeType)
-                .put("name", displayName(resolver, uri))
+                .put("name", displayName(context, uri))
                 .toString()
             val envelope = SignalSessionManager.encrypt(context, conversationId, messageId, metadata)
             ChatRepository.sendEncryptedMessage(
