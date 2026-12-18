@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ChatBubble
+import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -37,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -156,24 +158,44 @@ private fun ConversationScreen(
     conversation: MonetkaConversation,
     onBack: () -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var messages by remember(conversation.id) { mutableStateOf<List<MonetkaMessagePreview>>(emptyList()) }
+    var decryptedMessages by remember(conversation.id) { mutableStateOf<Map<String, String>>(emptyMap()) }
     var myUserId by remember(conversation.id) { mutableStateOf("") }
     var loading by remember(conversation.id) { mutableStateOf(true) }
+    var sending by remember { mutableStateOf(false) }
+    var draft by remember { mutableStateOf("") }
     var error by remember(conversation.id) { mutableStateOf("") }
+    var sendError by remember { mutableStateOf("") }
 
-    LaunchedEffect(conversation.id) {
-        try {
-            val result = withContext(Dispatchers.IO) {
-                Pair(ChatRepository.currentUserId(), ChatRepository.loadMessagePreviews(conversation.id))
+    fun refreshMessages() {
+        scope.launch {
+            loading = true
+            error = ""
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    val userId = ChatRepository.currentUserId()
+                    userId to ChatRepository.loadMessagePreviews(conversation.id)
+                }
+                myUserId = result.first
+                messages = result.second
+                decryptedMessages = withContext(Dispatchers.IO) {
+                    result.second.associate { message ->
+                        message.id to runCatching {
+                            SignalSessionManager.decrypt(context, conversation.id, message, result.first)
+                        }.getOrElse { "Не удалось расшифровать это сообщение." }
+                    }
+                }
+            } catch (e: Exception) {
+                error = e.message ?: "Не удалось загрузить сообщения"
+            } finally {
+                loading = false
             }
-            myUserId = result.first
-            messages = result.second
-        } catch (e: Exception) {
-            error = e.message ?: "Не удалось загрузить сообщения"
-        } finally {
-            loading = false
         }
     }
+
+    LaunchedEffect(conversation.id) { refreshMessages() }
 
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -193,10 +215,15 @@ private fun ConversationScreen(
                 CircularProgressIndicator()
             }
             error.isNotBlank() -> Box(Modifier.weight(1f).fillMaxWidth().padding(20.dp)) {
-                Text(error, color = MaterialTheme.colorScheme.error)
+                Column {
+                    Text(error, color = MaterialTheme.colorScheme.error)
+                    Button(onClick = { refreshMessages() }, modifier = Modifier.padding(top = 8.dp)) {
+                        Text("Повторить")
+                    }
+                }
             }
             messages.isEmpty() -> Box(Modifier.weight(1f).fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                Text("Это начало вашей переписки.", color = Muted)
+                Text("Это начало вашей переписки. Сообщения отправляются в зашифрованном виде.", color = Muted)
             }
             else -> LazyColumn(
                 modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
@@ -215,7 +242,7 @@ private fun ConversationScreen(
                             shape = RoundedCornerShape(14.dp)
                         ) {
                             Text(
-                                "Зашифрованное сообщение · ${message.messageType}",
+                                decryptedMessages[message.id] ?: "Загрузка…",
                                 color = Ink,
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                                 fontSize = 13.sp
@@ -226,21 +253,49 @@ private fun ConversationScreen(
             }
         }
         Column(Modifier.fillMaxWidth().background(Color.White).padding(12.dp)) {
-            Text(
-                "Отправка будет включена после настройки и проверки Signal Protocol. Пока приложение не отправляет открытый текст.",
-                color = Muted,
-                fontSize = 12.sp
-            )
-            Spacer(Modifier.size(8.dp))
-            OutlinedTextField(
-                value = "",
-                onValueChange = {},
-                enabled = false,
-                modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text("Сообщение пока недоступно") },
-                readOnly = true,
-                singleLine = true
-            )
+            if (sendError.isNotBlank()) {
+                Text(sendError, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                Spacer(Modifier.size(6.dp))
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    enabled = !sending,
+                    modifier = Modifier.weight(1f),
+                    placeholder = { Text("Сообщение") },
+                    singleLine = true
+                )
+                Spacer(Modifier.size(8.dp))
+                Button(
+                    enabled = draft.isNotBlank() && !sending,
+                    onClick = {
+                        val text = draft.trim()
+                        val messageId = java.util.UUID.randomUUID().toString()
+                        sending = true
+                        sendError = ""
+                        scope.launch {
+                            try {
+                                val encrypted = withContext(Dispatchers.IO) {
+                                    SignalSessionManager.encrypt(context, conversation.id, messageId, text)
+                                }
+                                withContext(Dispatchers.IO) {
+                                    ChatRepository.sendEncryptedMessage(conversation.id, messageId, encrypted)
+                                }
+                                draft = ""
+                                refreshMessages()
+                            } catch (e: Exception) {
+                                sendError = e.message ?: "Не удалось отправить зашифрованное сообщение."
+                            } finally {
+                                sending = false
+                            }
+                        }
+                    }
+                ) {
+                    if (sending) CircularProgressIndicator(modifier = Modifier.size(18.dp))
+                    else Icon(Icons.Filled.Send, contentDescription = "Отправить")
+                }
+            }
         }
     }
 }
