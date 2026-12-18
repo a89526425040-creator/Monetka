@@ -1,0 +1,138 @@
+package com.monetka.app
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+
+internal data class SignalPublicBundle(
+    val deviceId: String,
+    val userId: String,
+    val registrationId: Int,
+    val identityPublicKey: String,
+    val signedPreKeyId: Int,
+    val signedPreKeyPublic: String,
+    val signedPreKeySignature: String,
+    val kyberPreKeyId: Int?,
+    val kyberPreKeyPublic: String?,
+    val kyberPreKeySignature: String?,
+    val oneTimePreKeyId: Int?,
+    val oneTimePreKeyPublic: String?
+)
+
+/**
+ * Supabase transport for public Signal key material only.
+ * Callers must generate and persist private key records locally before publishing.
+ */
+internal object SignalKeyRepository {
+    private fun request(path: String, method: String = "GET", body: String? = null, prefer: String? = null): String {
+        val token = SessionStore.accessToken()
+            ?: throw IllegalStateException("Сессия истекла. Войди через Google ещё раз.")
+        val connection = (URL(BuildConfig.SUPABASE_URL.trimEnd('/') + path)
+            .openConnection() as HttpURLConnection).apply {
+            requestMethod = method
+            connectTimeout = 15000
+            readTimeout = 15000
+            setRequestProperty("apikey", BuildConfig.SUPABASE_PUBLISHABLE_KEY)
+            setRequestProperty("Authorization", "Bearer $token")
+            setRequestProperty("Accept", "application/json")
+            if (body != null) {
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json")
+            }
+            if (prefer != null) setRequestProperty("Prefer", prefer)
+        }
+        try {
+            if (body != null) connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (code !in 200..299) {
+                val detail = runCatching {
+                    val error = JSONObject(response)
+                    error.optString("message").ifBlank { error.optString("hint") }
+                }.getOrDefault("")
+                throw IllegalStateException(detail.ifBlank { "Ошибка ключевого сервера (HTTP $code)" })
+            }
+            return response
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    fun publishDevice(
+        registrationId: Int,
+        identityPublicKey: String,
+        signedPreKeyId: Int,
+        signedPreKeyPublic: String,
+        signedPreKeySignature: String,
+        kyberPreKeyId: Int?,
+        kyberPreKeyPublic: String?,
+        kyberPreKeySignature: String?
+    ): String {
+        require(registrationId in 1..16380) { "Некорректный Signal registration ID." }
+        require(identityPublicKey.isNotBlank() && signedPreKeyPublic.isNotBlank() && signedPreKeySignature.isNotBlank()) {
+            "Не хватает публичных ключей устройства."
+        }
+        val userId = ChatRepository.currentUserId()
+        val payload = JSONObject()
+            .put("user_id", userId)
+            .put("device_label", "Android device")
+            .put("registration_id", registrationId)
+            .put("identity_public_key", identityPublicKey)
+            .put("signed_prekey_id", signedPreKeyId)
+            .put("signed_prekey_public", signedPreKeyPublic)
+            .put("signed_prekey_signature", signedPreKeySignature)
+        if (kyberPreKeyId != null) payload.put("kyber_prekey_id", kyberPreKeyId)
+        if (kyberPreKeyPublic != null) payload.put("kyber_prekey_public", kyberPreKeyPublic)
+        if (kyberPreKeySignature != null) payload.put("kyber_prekey_signature", kyberPreKeySignature)
+
+        val rows = JSONArray(request("/rest/v1/user_devices", "POST", payload.toString(), "return=representation"))
+        if (rows.length() == 0) throw IllegalStateException("Сервер не вернул ID устройства.")
+        return rows.getJSONObject(0).getString("id")
+    }
+
+    fun publishOneTimePreKeys(deviceId: String, keys: List<Pair<Int, String>>) {
+        if (keys.isEmpty()) return
+        require(keys.size <= 100) { "За один раз можно загрузить не более 100 ключей." }
+        val payload = JSONArray()
+        keys.forEach { (id, publicKey) ->
+            require(id >= 0 && publicKey.isNotBlank()) { "Некорректный одноразовый ключ." }
+            payload.put(JSONObject()
+                .put("device_id", deviceId)
+                .put("key_id", id)
+                .put("public_key", publicKey))
+        }
+        request(
+            "/rest/v1/device_one_time_prekeys",
+            "POST",
+            payload.toString(),
+            "resolution=merge-duplicates,return=minimal"
+        )
+    }
+
+    fun claimPeerBundle(deviceId: String): SignalPublicBundle {
+        val result = JSONObject(request(
+            "/rest/v1/rpc/claim_signal_prekey",
+            "POST",
+            JSONObject().put("target_device_id", deviceId).toString()
+        ))
+        return SignalPublicBundle(
+            deviceId = result.getString("device_id"),
+            userId = result.getString("user_id"),
+            registrationId = result.getInt("registration_id"),
+            identityPublicKey = result.getString("identity_public_key"),
+            signedPreKeyId = result.getInt("signed_prekey_id"),
+            signedPreKeyPublic = result.getString("signed_prekey_public"),
+            signedPreKeySignature = result.getString("signed_prekey_signature"),
+            kyberPreKeyId = result.optInt("kyber_prekey_id").takeIf { result.has("kyber_prekey_id") && !result.isNull("kyber_prekey_id") },
+            kyberPreKeyPublic = result.optString("kyber_prekey_public").takeIf { it.isNotBlank() },
+            kyberPreKeySignature = result.optString("kyber_prekey_signature").takeIf { it.isNotBlank() },
+            oneTimePreKeyId = result.optInt("one_time_prekey_id").takeIf { result.has("one_time_prekey_id") && !result.isNull("one_time_prekey_id") },
+            oneTimePreKeyPublic = result.optString("one_time_prekey_public").takeIf { it.isNotBlank() }
+        )
+    }
+
+    private fun enc(value: String) = URLEncoder.encode(value, "UTF-8")
+}
