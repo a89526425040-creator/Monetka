@@ -238,7 +238,7 @@ internal class DurableSignalProtocolStore(context: Context) : SignalProtocolStor
         val kyber = loadKyberPreKeys().firstOrNull() ?: run {
             val pair = KEMKeyPair.generate(KEMKeyType.KYBER_1024)
             val id = nextKeyId()
-            val signature = identity.getPrivateKey().calculateSignature(pair.getPublicKey().serialize())
+            val signature = identity.getPrivateKey().calculateSignature(pair.publicKey.serialize())
             KyberPreKeyRecord(id, System.currentTimeMillis(), pair, signature).also { storeKyberPreKey(id, it) }
         }
         val existingIds = vault.keys(PREKEY_PREFIX).mapNotNull {
