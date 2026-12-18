@@ -146,7 +146,7 @@ private fun MonetkaApp(
             }
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 when (selectedTab) {
-                    0 -> ChatsScreen(createdConversation, onFindPeople = { selectedTab = 1 })
+                    0 -> ChatHomeScreen(createdConversation, onFindPeople = { selectedTab = 1 })
                     1 -> PeopleScreen(onConversationCreated = { id ->
                         createdConversation = id
                         selectedTab = 0
