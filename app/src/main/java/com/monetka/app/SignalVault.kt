@@ -66,6 +66,9 @@ internal class SignalVault(context: Context) {
     }
 
     @Synchronized
+    fun keys(prefix: String): List<String> = preferences.all.keys.filter { it.startsWith(prefix) }.sorted()
+
+    @Synchronized
     fun remove(recordKey: String) {
         check(preferences.edit().remove(recordKey).commit()) {
             "Не удалось удалить локальную запись Signal."
