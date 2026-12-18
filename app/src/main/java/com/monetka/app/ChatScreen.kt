@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ChatBubble
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -51,6 +52,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -173,6 +176,7 @@ private fun ConversationScreen(
     var decryptedMessages by remember(conversation.id) { mutableStateOf<Map<String, String>>(emptyMap()) }
     var decryptedImages by remember(conversation.id) { mutableStateOf<Map<String, androidx.compose.ui.graphics.ImageBitmap>>(emptyMap()) }
     var imageLoadErrors by remember(conversation.id) { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var expandedImage by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
     var myUserId by remember(conversation.id) { mutableStateOf("") }
     var loading by remember(conversation.id) { mutableStateOf(true) }
     var sending by remember { mutableStateOf(false) }
@@ -313,6 +317,7 @@ private fun ConversationScreen(
                                         contentScale = ContentScale.Fit,
                                         modifier = Modifier.widthIn(max = 260.dp).heightIn(max = 320.dp)
                                             .padding(6.dp)
+                                            .clickable { expandedImage = image }
                                     )
                                 } else {
                                     Text(
@@ -387,6 +392,32 @@ private fun ConversationScreen(
                 ) {
                     if (sending) CircularProgressIndicator(modifier = Modifier.size(18.dp))
                     else Icon(Icons.Filled.Send, contentDescription = "Отправить")
+                }
+            }
+        }
+    }
+
+    expandedImage?.let { image ->
+        Dialog(
+            onDismissRequest = { expandedImage = null },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Box(
+                modifier = Modifier.fillMaxSize().background(Color.Black),
+                contentAlignment = Alignment.Center
+            ) {
+                Image(
+                    bitmap = image,
+                    contentDescription = "Изображение в полном размере",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize().padding(12.dp)
+                )
+                IconButton(
+                    onClick = { expandedImage = null },
+                    modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)
+                        .background(Color(0x66000000), CircleShape)
+                ) {
+                    Icon(Icons.Filled.Close, contentDescription = "Закрыть просмотр", tint = Color.White)
                 }
             }
         }
