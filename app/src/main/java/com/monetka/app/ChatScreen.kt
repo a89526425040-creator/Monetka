@@ -172,7 +172,7 @@ private fun ConversationScreen(
     var messages by remember(conversation.id) { mutableStateOf<List<MonetkaMessagePreview>>(emptyList()) }
     var decryptedMessages by remember(conversation.id) { mutableStateOf<Map<String, String>>(emptyMap()) }
     var decryptedImages by remember(conversation.id) { mutableStateOf<Map<String, androidx.compose.ui.graphics.ImageBitmap>>(emptyMap()) }
-    var imageLoadErrors by remember(conversation.id) { mutableStateOf<Set<String>>(emptySet()) }
+    var imageLoadErrors by remember(conversation.id) { mutableStateOf<Map<String, String>>(emptyMap()) }
     var myUserId by remember(conversation.id) { mutableStateOf("") }
     var loading by remember(conversation.id) { mutableStateOf(true) }
     var sending by remember { mutableStateOf(false) }
@@ -204,7 +204,7 @@ private fun ConversationScreen(
                 }
                 decryptedMessages = decrypted
                 decryptedImages = emptyMap()
-                imageLoadErrors = emptySet()
+                imageLoadErrors = emptyMap()
             } catch (e: Exception) {
                 error = e.message ?: "Не удалось загрузить сообщения"
             } finally {
@@ -285,7 +285,9 @@ private fun ConversationScreen(
                             if (loaded.isSuccess) {
                                 decryptedImages = decryptedImages + (message.id to loaded.getOrThrow())
                             } else {
-                                imageLoadErrors = imageLoadErrors + message.id
+                                imageLoadErrors = imageLoadErrors + (message.id to (loaded.exceptionOrNull()?.let { cause ->
+                                    (cause.message ?: cause.javaClass.simpleName).replace(Regex("\\s+"), " ").take(180)
+                                } ?: "Неизвестная ошибка"))
                             }
                         }
                     }
@@ -311,7 +313,7 @@ private fun ConversationScreen(
                                     )
                                 } else {
                                     Text(
-                                        if (message.id in imageLoadErrors) "Не удалось загрузить изображение." else "Загрузка изображения…",
+                                        imageLoadErrors[message.id]?.let { "Не удалось загрузить изображение: $it" } ?: "Загрузка изображения…",
                                         color = Muted,
                                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                                         fontSize = 13.sp
