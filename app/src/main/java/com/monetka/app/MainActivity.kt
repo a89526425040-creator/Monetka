@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.PersonSearch
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -46,10 +47,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private val Ink = Color(0xFF171717)
-private val Gold = Color(0xFFD8A83E)
+internal val Ink = Color(0xFF171717)
+internal val Gold = Color(0xFFD8A83E)
 private val Canvas = Color(0xFFF7F5F0)
-private val Muted = Color(0xFF77736B)
+internal val Muted = Color(0xFF77736B)
 
 class MainActivity : ComponentActivity() {
     private val authenticated = mutableStateOf(false)
@@ -90,9 +91,8 @@ class MainActivity : ComponentActivity() {
 
     private fun handleAuthIntent(intent: Intent?) {
         val uri: Uri = intent?.data ?: return
-        if (uri.scheme != GoogleOAuth.REDIRECT_SCHEME || uri.host != GoogleOAuth.REDIRECT_HOST) return
-        val error = uri.getQueryParameter("error_description")
-            ?: uri.getQueryParameter("error")
+        if (uri.scheme != GoogleOAuth.REDIRECT_SCHEME || uri.host != GoogleOAuth.REDIRECT_HOST || uri.path != "/callback") return
+        val error = uri.getQueryParameter("error_description") ?: uri.getQueryParameter("error")
         if (error != null) {
             authMessage.value = "Вход Google не выполнен: $error"
             return
@@ -122,6 +122,7 @@ private fun MonetkaApp(
     onSignOut: () -> Unit
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
+    var createdConversation by remember { mutableStateOf("") }
 
     if (!authenticated) {
         GoogleAuthScreen(message = authMessage, onGoogleSignIn = onGoogleSignIn)
@@ -131,22 +132,26 @@ private fun MonetkaApp(
     Surface(modifier = Modifier.fillMaxSize(), color = Canvas) {
         Column(modifier = Modifier.fillMaxSize()) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 22.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(modifier = Modifier.size(46.dp).background(Gold, CircleShape), contentAlignment = Alignment.Center) {
-                    Text("M", color = Ink, fontSize = 25.sp, fontWeight = FontWeight.Black)
+                Box(modifier = Modifier.size(44.dp).background(Gold, CircleShape), contentAlignment = Alignment.Center) {
+                    Text("M", color = Ink, fontSize = 24.sp, fontWeight = FontWeight.Black)
                 }
                 Spacer(Modifier.width(12.dp))
                 Column {
-                    Text("Monetka", color = Ink, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                    Text("Monetka", color = Ink, fontSize = 24.sp, fontWeight = FontWeight.Bold)
                     Text("Твои разговоры. Твои правила.", color = Muted, fontSize = 12.sp)
                 }
             }
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 when (selectedTab) {
-                    0 -> ChatsScreen()
-                    1 -> CommunitiesScreen()
+                    0 -> ChatsScreen(createdConversation, onFindPeople = { selectedTab = 1 })
+                    1 -> PeopleScreen(onConversationCreated = { id ->
+                        createdConversation = id
+                        selectedTab = 0
+                    })
+                    2 -> CommunitiesScreen()
                     else -> SettingsScreen(onSignOut)
                 }
             }
@@ -154,8 +159,10 @@ private fun MonetkaApp(
                 NavigationBarItem(selected = selectedTab == 0, onClick = { selectedTab = 0 },
                     icon = { androidx.compose.material3.Icon(Icons.Filled.ChatBubble, contentDescription = "Чаты") }, label = { Text("Чаты") })
                 NavigationBarItem(selected = selectedTab == 1, onClick = { selectedTab = 1 },
-                    icon = { androidx.compose.material3.Icon(Icons.Filled.Groups, contentDescription = "Сообщества") }, label = { Text("Группы") })
+                    icon = { androidx.compose.material3.Icon(Icons.Filled.PersonSearch, contentDescription = "Люди") }, label = { Text("Люди") })
                 NavigationBarItem(selected = selectedTab == 2, onClick = { selectedTab = 2 },
+                    icon = { androidx.compose.material3.Icon(Icons.Filled.Groups, contentDescription = "Группы") }, label = { Text("Группы") })
+                NavigationBarItem(selected = selectedTab == 3, onClick = { selectedTab = 3 },
                     icon = { androidx.compose.material3.Icon(Icons.Filled.Settings, contentDescription = "Настройки") }, label = { Text("Настройки") })
             }
         }
@@ -163,17 +170,27 @@ private fun MonetkaApp(
 }
 
 @Composable
-private fun ChatsScreen() {
+private fun ChatsScreen(conversationId: String, onFindPeople: () -> Unit) {
     Column(modifier = Modifier.fillMaxSize().padding(horizontal = 22.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("Сообщения", color = Ink, fontSize = 29.sp, fontWeight = FontWeight.Bold)
-        Text("Здесь появятся твои личные и групповые переписки.", color = Muted, fontSize = 14.sp)
-        Box(modifier = Modifier.fillMaxWidth().padding(top = 42.dp).background(Color.White, RoundedCornerShape(22.dp)).padding(24.dp), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(modifier = Modifier.size(64.dp).background(Color(0xFFFFF1D2), CircleShape), contentAlignment = Alignment.Center) {
-                    androidx.compose.material3.Icon(Icons.Filled.ChatBubble, contentDescription = null, tint = Gold, modifier = Modifier.size(29.dp))
+        Button(onClick = onFindPeople, modifier = Modifier.fillMaxWidth()) { Text("Найти людей") }
+        if (conversationId.isNotBlank()) {
+            Box(modifier = Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(18.dp)).padding(18.dp)) {
+                Column {
+                    Text("Личный диалог создан", color = Ink, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                    Text("ID: $conversationId", color = Muted, fontSize = 11.sp)
+                    Text("Подключение защищённой отправки сообщений — следующий этап.", color = Muted, fontSize = 13.sp)
                 }
-                Text("Пока нет чатов", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 16.dp))
-                Text("Когда ты начнёшь общаться, переписки появятся здесь.", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 7.dp))
+            }
+        } else {
+            Box(modifier = Modifier.fillMaxWidth().padding(top = 34.dp).background(Color.White, RoundedCornerShape(22.dp)).padding(24.dp), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(modifier = Modifier.size(64.dp).background(Color(0xFFFFF1D2), CircleShape), contentAlignment = Alignment.Center) {
+                        androidx.compose.material3.Icon(Icons.Filled.ChatBubble, contentDescription = null, tint = Gold, modifier = Modifier.size(29.dp))
+                    }
+                    Text("Пока нет чатов", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 16.dp))
+                    Text("Найди человека во вкладке «Люди» и создай личный диалог.", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 7.dp))
+                }
             }
         }
     }
