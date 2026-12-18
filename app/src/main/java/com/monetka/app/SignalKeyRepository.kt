@@ -62,6 +62,7 @@ internal object SignalKeyRepository {
     }
 
     fun publishDevice(
+        deviceId: String,
         registrationId: Int,
         identityPublicKey: String,
         signedPreKeyId: Int,
@@ -77,6 +78,7 @@ internal object SignalKeyRepository {
         }
         val userId = ChatRepository.currentUserId()
         val payload = JSONObject()
+            .put("id", deviceId)
             .put("user_id", userId)
             .put("device_label", "Android device")
             .put("registration_id", registrationId)
@@ -88,7 +90,7 @@ internal object SignalKeyRepository {
         if (kyberPreKeyPublic != null) payload.put("kyber_prekey_public", kyberPreKeyPublic)
         if (kyberPreKeySignature != null) payload.put("kyber_prekey_signature", kyberPreKeySignature)
 
-        val rows = JSONArray(request("/rest/v1/user_devices", "POST", payload.toString(), "return=representation"))
+        val rows = JSONArray(request("/rest/v1/user_devices", "POST", payload.toString(), "resolution=merge-duplicates,return=representation"))
         if (rows.length() == 0) throw IllegalStateException("Сервер не вернул ID устройства.")
         return rows.getJSONObject(0).getString("id")
     }
