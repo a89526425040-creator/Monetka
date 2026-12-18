@@ -55,6 +55,7 @@ internal val Muted = Color(0xFF77736B)
 class MainActivity : ComponentActivity() {
     private val authenticated = mutableStateOf(false)
     private val authMessage = mutableStateOf("")
+    private val signalStatus = mutableStateOf("Не зарегистрировано")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -67,6 +68,7 @@ class MainActivity : ComponentActivity() {
                 MonetkaApp(
                     authenticated = authenticated.value,
                     authMessage = authMessage.value,
+                    signalStatus = signalStatus.value,
                     onGoogleSignIn = {
                         try {
                             authMessage.value = ""
@@ -78,6 +80,7 @@ class MainActivity : ComponentActivity() {
                     onSignOut = {
                         SessionStore.clear()
                         authenticated.value = false
+                        signalStatus.value = "Не зарегистрировано"
                     }
                 )
             }
@@ -91,14 +94,17 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun initializeSignalDirectory() {
+        signalStatus.value = "Подготовка защищённых ключей…"
         kotlinx.coroutines.MainScope().launch {
-            runCatching {
+            val result = runCatching {
                 withContext(Dispatchers.IO) {
                     SignalKeyManager.initialize(applicationContext)
                 }
-            }.onFailure { error ->
-                authMessage.value = "Не удалось подготовить защищённые ключи: ${error.message ?: "ошибка"}"
             }
+            signalStatus.value = result.fold(
+                onSuccess = { "Ключи устройства готовы" },
+                onFailure = { "Ошибка: ${it.message ?: "не удалось зарегистрировать устройство"}" }
+            )
         }
     }
 
@@ -132,6 +138,7 @@ class MainActivity : ComponentActivity() {
 private fun MonetkaApp(
     authenticated: Boolean,
     authMessage: String,
+    signalStatus: String,
     onGoogleSignIn: () -> Unit,
     onSignOut: () -> Unit
 ) {
@@ -166,7 +173,7 @@ private fun MonetkaApp(
                         selectedTab = 0
                     })
                     2 -> CommunitiesScreen()
-                    else -> SettingsScreen(onSignOut)
+                    else -> SettingsScreen(onSignOut, signalStatus)
                 }
             }
             NavigationBar(containerColor = Color.White) {
@@ -219,13 +226,14 @@ private fun CommunitiesScreen() {
 }
 
 @Composable
-private fun SettingsScreen(onSignOut: () -> Unit) {
+private fun SettingsScreen(onSignOut: () -> Unit, signalStatus: String) {
     var connectionStatus by remember { mutableStateOf("Не проверено") }
     var checking by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxSize().padding(22.dp)) {
         Text("Настройки", color = Ink, fontSize = 28.sp, fontWeight = FontWeight.Bold)
         Text("Вход выполнен через Google.", color = Muted, modifier = Modifier.padding(top = 10.dp))
+        Text("Защита чатов: $signalStatus", color = Ink, modifier = Modifier.padding(top = 12.dp))
         Text("Подключение к серверу: $connectionStatus", color = Ink, modifier = Modifier.padding(top = 22.dp))
         Button(onClick = {
             scope.launch {

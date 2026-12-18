@@ -7,6 +7,7 @@ import android.content.Context
  * Private key records never leave the Android device.
  */
 internal object SignalKeyManager {
+    @Synchronized
     fun initialize(context: Context) {
         val store = DurableSignalProtocolStore(context.applicationContext)
         val keys = store.preparePublicKeys()
