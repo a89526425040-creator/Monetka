@@ -13,7 +13,7 @@ internal object SignalKeyManager {
         val keys = store.preparePublicKeys()
         val deviceId = store.localDeviceId()
 
-        SignalKeyRepository.publishDevice(
+        val publishedDeviceId = SignalKeyRepository.publishDevice(
             deviceId = deviceId,
             registrationId = keys.registrationId,
             identityPublicKey = keys.identityPublicKey,
@@ -24,6 +24,9 @@ internal object SignalKeyManager {
             kyberPreKeyPublic = keys.kyberPreKeyPublic,
             kyberPreKeySignature = keys.kyberPreKeySignature
         )
+        check(publishedDeviceId == deviceId) {
+            "Сервер зарегистрировал другое устройство Signal. Повтори запуск приложения."
+        }
         SignalKeyRepository.publishOneTimePreKeys(
             deviceId,
             keys.oneTimePreKeys.map { it.id to it.publicKey }
