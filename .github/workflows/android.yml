@@ -24,11 +24,6 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Install Android NDK
-        run: |
-          yes | sdkmanager --licenses
-          sdkmanager "ndk;28.0.13004108"
-
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
