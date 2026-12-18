@@ -68,6 +68,13 @@ internal object SignalSessionManager {
         return envelope
     }
 
+    fun cacheLocalCopy(context: Context, serverMessageId: String, plaintext: String) {
+        SignalVault(context.applicationContext).put(
+            CACHE_PREFIX + serverMessageId,
+            plaintext.toByteArray(Charsets.UTF_8)
+        )
+    }
+
     fun decrypt(
         context: Context,
         conversationId: String,
@@ -77,7 +84,8 @@ internal object SignalSessionManager {
         val vault = SignalVault(context.applicationContext)
         if (message.senderId == localUserId) {
             val cached = vault.get(CACHE_PREFIX + message.clientMessageId)
-                ?: throw IllegalStateException("Локальная копия отправленного сообщения недоступна.")
+                ?: vault.get(CACHE_PREFIX + message.id)
+                ?: throw IllegalStateException("Локальная копия отправленного сообщения недоступна. Старые сообщения без локальной копии восстановить нельзя.")
             return String(cached, Charsets.UTF_8)
         }
 
