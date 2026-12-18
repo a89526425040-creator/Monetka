@@ -61,7 +61,7 @@ internal object SignalSessionManager {
             .put("ciphertext", Base64.encodeToString(encrypted.serialize(), Base64.NO_WRAP))
             .toString()
 
-        SignalVault(context.applicationContext, ChatRepository.currentUserId()).put(
+        SignalVault(context.applicationContext, localUserId).put(
             CACHE_PREFIX + messageId,
             plaintext.toByteArray(Charsets.UTF_8)
         )
@@ -69,7 +69,7 @@ internal object SignalSessionManager {
     }
 
     fun cacheLocalCopy(context: Context, serverMessageId: String, plaintext: String) {
-        SignalVault(context.applicationContext).put(
+        SignalVault(context.applicationContext, ChatRepository.currentUserId()).put(
             CACHE_PREFIX + serverMessageId,
             plaintext.toByteArray(Charsets.UTF_8)
         )

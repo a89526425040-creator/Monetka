@@ -99,7 +99,7 @@ internal class SignalVault(context: Context, userId: String) {
         require(userId.isNotBlank()) { "Signal vault requires an authenticated user." }
         val digest = java.security.MessageDigest.getInstance("SHA-256")
             .digest(userId.toByteArray(Charsets.UTF_8))
-        return digest.joinToString("") { "%02x".format(it) }
+        return digest.joinToString("") { "%02x".format(it.toInt() and 0xff) }
     }
 
     private companion object {
