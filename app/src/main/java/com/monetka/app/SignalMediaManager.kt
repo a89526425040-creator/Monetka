@@ -53,13 +53,14 @@ internal object SignalMediaManager {
                 .put("name", displayName(context, uri))
                 .toString()
             val envelope = SignalSessionManager.encrypt(context, conversationId, messageId, metadata)
-            ChatRepository.sendEncryptedMessage(
+            val serverMessageId = ChatRepository.sendEncryptedMessage(
                 conversationId = conversationId,
                 clientMessageId = messageId,
                 encryptedPayload = envelope,
                 messageType = "media",
                 attachmentPath = path
             )
+            SignalSessionManager.cacheLocalCopy(context, serverMessageId, metadata)
         } catch (error: Exception) {
             runCatching { delete(context, path) }
             throw error
