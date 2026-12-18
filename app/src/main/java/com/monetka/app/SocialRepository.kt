@@ -36,7 +36,7 @@ object SocialRepository {
             val response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
             if (code !in 200..299) {
                 val detail = runCatching { JSONObject(response).optString("message").ifBlank { JSONObject(response).optString("hint") } }.getOrDefault("")
-                throw IllegalStateException(detail.ifBlank { "Ошибка сервера (HTTP $code)") }
+                throw IllegalStateException(detail.ifBlank { "Ошибка сервера (HTTP $code)" })
             }
             return response
         } finally { conn.disconnect() }
