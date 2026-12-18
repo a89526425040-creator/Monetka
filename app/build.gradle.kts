@@ -16,6 +16,15 @@ android {
         versionName = "0.1.0"
     }
 
+    buildFeatures {
+        buildConfig = true
+    }
+
+    defaultConfig {
+        buildConfigField("String", "SUPABASE_URL", "\"https://gxzbwoleseufwwjlxvam.supabase.co\"")
+        buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", "\"sb_publishable_8djc270PM2c2kws7u4X5mQ_XlFQ1CTM\"")
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
