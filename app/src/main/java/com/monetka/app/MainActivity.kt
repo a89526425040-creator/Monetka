@@ -1,5 +1,7 @@
 package com.monetka.app
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -50,85 +52,111 @@ private val Canvas = Color(0xFFF7F5F0)
 private val Muted = Color(0xFF77736B)
 
 class MainActivity : ComponentActivity() {
+    private val authenticated = mutableStateOf(false)
+    private val authMessage = mutableStateOf("")
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         SessionStore.initialize(applicationContext)
+        authenticated.value = SessionStore.hasSession()
+        handleAuthIntent(intent)
         setContent {
             MaterialTheme {
-                MonetkaApp()
+                MonetkaApp(
+                    authenticated = authenticated.value,
+                    authMessage = authMessage.value,
+                    onGoogleSignIn = {
+                        try {
+                            authMessage.value = ""
+                            GoogleOAuth.start(this)
+                        } catch (e: Exception) {
+                            authMessage.value = e.message ?: "Не удалось открыть Google"
+                        }
+                    },
+                    onSignOut = {
+                        SessionStore.clear()
+                        authenticated.value = false
+                    }
+                )
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleAuthIntent(intent)
+    }
+
+    private fun handleAuthIntent(intent: Intent?) {
+        val uri: Uri = intent?.data ?: return
+        if (uri.scheme != GoogleOAuth.REDIRECT_SCHEME || uri.host != GoogleOAuth.REDIRECT_HOST) return
+        val error = uri.getQueryParameter("error_description")
+            ?: uri.getQueryParameter("error")
+        if (error != null) {
+            authMessage.value = "Вход Google не выполнен: $error"
+            return
+        }
+        val code = uri.getQueryParameter("code")
+        if (code.isNullOrBlank()) {
+            authMessage.value = "Google не вернул код авторизации. Попробуй ещё раз."
+            return
+        }
+        kotlinx.coroutines.MainScope().launch {
+            try {
+                withContext(Dispatchers.IO) { GoogleOAuth.exchangeCode(code) }
+                authenticated.value = true
+                authMessage.value = ""
+            } catch (e: Exception) {
+                authMessage.value = e.message ?: "Не удалось завершить вход"
             }
         }
     }
 }
 
 @Composable
-private fun MonetkaApp() {
+private fun MonetkaApp(
+    authenticated: Boolean,
+    authMessage: String,
+    onGoogleSignIn: () -> Unit,
+    onSignOut: () -> Unit
+) {
     var selectedTab by remember { mutableIntStateOf(0) }
-    var authenticated by remember { mutableStateOf(SessionStore.hasSession()) }
 
     if (!authenticated) {
-        PhoneAuthScreen(onAuthenticated = { authenticated = true })
+        GoogleAuthScreen(message = authMessage, onGoogleSignIn = onGoogleSignIn)
         return
     }
 
-    Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = Canvas
-    ) {
+    Surface(modifier = Modifier.fillMaxSize(), color = Canvas) {
         Column(modifier = Modifier.fillMaxSize()) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 22.dp, vertical = 22.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 22.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(46.dp)
-                        .background(Gold, CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
+                Box(modifier = Modifier.size(46.dp).background(Gold, CircleShape), contentAlignment = Alignment.Center) {
                     Text("M", color = Ink, fontSize = 25.sp, fontWeight = FontWeight.Black)
                 }
                 Spacer(Modifier.width(12.dp))
                 Column {
-                    Text(
-                        "Monetka",
-                        color = Ink,
-                        fontSize = 25.sp,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Text("Monetka", color = Ink, fontSize = 25.sp, fontWeight = FontWeight.Bold)
                     Text("Твои разговоры. Твои правила.", color = Muted, fontSize = 12.sp)
                 }
             }
-
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 when (selectedTab) {
                     0 -> ChatsScreen()
                     1 -> CommunitiesScreen()
-                    else -> SettingsScreen()
+                    else -> SettingsScreen(onSignOut)
                 }
             }
-
             NavigationBar(containerColor = Color.White) {
-                NavigationBarItem(
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    icon = { androidx.compose.material3.Icon(Icons.Filled.ChatBubble, contentDescription = "Чаты") },
-                    label = { Text("Чаты") }
-                )
-                NavigationBarItem(
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
-                    icon = { androidx.compose.material3.Icon(Icons.Filled.Groups, contentDescription = "Сообщества") },
-                    label = { Text("Группы") }
-                )
-                NavigationBarItem(
-                    selected = selectedTab == 2,
-                    onClick = { selectedTab = 2 },
-                    icon = { androidx.compose.material3.Icon(Icons.Filled.Settings, contentDescription = "Настройки") },
-                    label = { Text("Настройки") }
-                )
+                NavigationBarItem(selected = selectedTab == 0, onClick = { selectedTab = 0 },
+                    icon = { androidx.compose.material3.Icon(Icons.Filled.ChatBubble, contentDescription = "Чаты") }, label = { Text("Чаты") })
+                NavigationBarItem(selected = selectedTab == 1, onClick = { selectedTab = 1 },
+                    icon = { androidx.compose.material3.Icon(Icons.Filled.Groups, contentDescription = "Сообщества") }, label = { Text("Группы") })
+                NavigationBarItem(selected = selectedTab == 2, onClick = { selectedTab = 2 },
+                    icon = { androidx.compose.material3.Icon(Icons.Filled.Settings, contentDescription = "Настройки") }, label = { Text("Настройки") })
             }
         }
     }
@@ -136,49 +164,16 @@ private fun MonetkaApp() {
 
 @Composable
 private fun ChatsScreen() {
-    Column(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 22.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
+    Column(modifier = Modifier.fillMaxSize().padding(horizontal = 22.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("Сообщения", color = Ink, fontSize = 29.sp, fontWeight = FontWeight.Bold)
-        Text(
-            "Здесь появятся твои личные и групповые переписки.",
-            color = Muted,
-            fontSize = 14.sp
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 42.dp)
-                .background(Color.White, RoundedCornerShape(22.dp))
-                .padding(24.dp),
-            contentAlignment = Alignment.Center
-        ) {
+        Text("Здесь появятся твои личные и групповые переписки.", color = Muted, fontSize = 14.sp)
+        Box(modifier = Modifier.fillMaxWidth().padding(top = 42.dp).background(Color.White, RoundedCornerShape(22.dp)).padding(24.dp), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(
-                    modifier = Modifier.size(64.dp).background(Color(0xFFFFF1D2), CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    androidx.compose.material3.Icon(
-                        Icons.Filled.ChatBubble,
-                        contentDescription = null,
-                        tint = Gold,
-                        modifier = Modifier.size(29.dp)
-                    )
+                Box(modifier = Modifier.size(64.dp).background(Color(0xFFFFF1D2), CircleShape), contentAlignment = Alignment.Center) {
+                    androidx.compose.material3.Icon(Icons.Filled.ChatBubble, contentDescription = null, tint = Gold, modifier = Modifier.size(29.dp))
                 }
-                Text(
-                    "Пока нет чатов",
-                    color = Ink,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(top = 16.dp)
-                )
-                Text(
-                    "Когда ты начнёшь общаться, переписки появятся здесь.",
-                    color = Muted,
-                    fontSize = 13.sp,
-                    modifier = Modifier.padding(top = 7.dp)
-                )
+                Text("Пока нет чатов", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 16.dp))
+                Text("Когда ты начнёшь общаться, переписки появятся здесь.", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 7.dp))
             }
         }
     }
@@ -188,49 +183,33 @@ private fun ChatsScreen() {
 private fun CommunitiesScreen() {
     Column(Modifier.fillMaxSize().padding(22.dp)) {
         Text("Группы и каналы", color = Ink, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-        Text(
-            "Сообщества Monetka появятся на следующем этапе.",
-            color = Muted,
-            modifier = Modifier.padding(top = 10.dp)
-        )
+        Text("Сообщества Monetka появятся на следующем этапе.", color = Muted, modifier = Modifier.padding(top = 10.dp))
     }
 }
 
 @Composable
-private fun SettingsScreen() {
+private fun SettingsScreen(onSignOut: () -> Unit) {
     var connectionStatus by remember { mutableStateOf("Не проверено") }
     var checking by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxSize().padding(22.dp)) {
         Text("Настройки", color = Ink, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-        Text(
-            "Профиль, конфиденциальность и безопасность будут доступны после подключения аккаунтов.",
-            color = Muted,
-            modifier = Modifier.padding(top = 10.dp)
-        )
-        Text(
-            "Подключение к серверу: $connectionStatus",
-            color = Ink,
-            modifier = Modifier.padding(top = 22.dp)
-        )
-        Button(
-            onClick = {
-                scope.launch {
-                    checking = true
-                    connectionStatus = try {
-                        withContext(Dispatchers.IO) { SupabaseConnection.check() }
-                        "Соединение с Supabase успешно"
-                    } catch (error: Exception) {
-                        "Ошибка соединения: ${error.message ?: "неизвестная ошибка"}"
-                    }
-                    checking = false
+        Text("Вход выполнен через Google.", color = Muted, modifier = Modifier.padding(top = 10.dp))
+        Text("Подключение к серверу: $connectionStatus", color = Ink, modifier = Modifier.padding(top = 22.dp))
+        Button(onClick = {
+            scope.launch {
+                checking = true
+                connectionStatus = try {
+                    withContext(Dispatchers.IO) { SupabaseConnection.check() }
+                    "Соединение с Supabase успешно"
+                } catch (error: Exception) {
+                    "Ошибка соединения: ${error.message ?: "неизвестная ошибка"}"
                 }
-            },
-            enabled = !checking,
-            modifier = Modifier.padding(top = 10.dp)
-        ) {
-            if (checking) CircularProgressIndicator(modifier = Modifier.size(18.dp))
-            else Text("Проверить соединение")
+                checking = false
+            }
+        }, enabled = !checking, modifier = Modifier.padding(top = 10.dp)) {
+            if (checking) CircularProgressIndicator(modifier = Modifier.size(18.dp)) else Text("Проверить соединение")
         }
+        Button(onClick = onSignOut, modifier = Modifier.padding(top = 16.dp)) { Text("Выйти из аккаунта") }
     }
 }
