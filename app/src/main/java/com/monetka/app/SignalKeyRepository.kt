@@ -1,10 +1,15 @@
 package com.monetka.app
 
+import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import org.signal.libsignal.protocol.IdentityKey
+import org.signal.libsignal.protocol.ecc.ECPublicKey
+import org.signal.libsignal.protocol.kem.KEMPublicKey
+import org.signal.libsignal.protocol.state.PreKeyBundle
 
 internal data class SignalPublicBundle(
     val deviceId: String,
@@ -133,6 +138,42 @@ internal object SignalKeyRepository {
             kyberPreKeySignature = result.optString("kyber_prekey_signature").takeIf { it.isNotBlank() },
             oneTimePreKeyId = result.optInt("one_time_prekey_id").takeIf { result.has("one_time_prekey_id") && !result.isNull("one_time_prekey_id") },
             oneTimePreKeyPublic = result.optString("one_time_prekey_public").takeIf { it.isNotBlank() }
+        )
+    }
+
+
+    fun findActiveDeviceId(userId: String): String {
+        val rows = JSONArray(request(
+            "/rest/v1/user_devices?select=id&user_id=eq.${enc(userId)}&revoked_at=is.null&order=last_seen_at.desc&limit=1"
+        ))
+        if (rows.length() == 0) {
+            throw IllegalStateException("У собеседника ещё нет зарегистрированного устройства Monetka с Signal-ключами.")
+        }
+        return rows.getJSONObject(0).getString("id")
+    }
+
+    fun toPreKeyBundle(bundle: SignalPublicBundle): PreKeyBundle {
+        val kyberId = bundle.kyberPreKeyId
+            ?: throw IllegalStateException("Устройство собеседника не опубликовало Kyber-ключ.")
+        val kyberPublic = bundle.kyberPreKeyPublic
+            ?: throw IllegalStateException("Не найден публичный Kyber-ключ собеседника.")
+        val kyberSignature = bundle.kyberPreKeySignature
+            ?: throw IllegalStateException("Не найдена подпись Kyber-ключа собеседника.")
+        val oneTimePublic = bundle.oneTimePreKeyPublic?.let {
+            ECPublicKey(Base64.decode(it, Base64.NO_WRAP))
+        }
+        return PreKeyBundle(
+            bundle.registrationId,
+            1,
+            bundle.oneTimePreKeyId ?: PreKeyBundle.NULL_PRE_KEY_ID,
+            oneTimePublic,
+            bundle.signedPreKeyId,
+            ECPublicKey(Base64.decode(bundle.signedPreKeyPublic, Base64.NO_WRAP)),
+            Base64.decode(bundle.signedPreKeySignature, Base64.NO_WRAP),
+            IdentityKey(Base64.decode(bundle.identityPublicKey, Base64.NO_WRAP)),
+            kyberId,
+            KEMPublicKey(Base64.decode(kyberPublic, Base64.NO_WRAP)),
+            Base64.decode(kyberSignature, Base64.NO_WRAP)
         )
     }
 
