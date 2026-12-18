@@ -1,0 +1,195 @@
+package com.monetka.app
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ChatBubble
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+private val Ink = Color(0xFF171717)
+private val Gold = Color(0xFFD8A83E)
+private val Canvas = Color(0xFFF7F5F0)
+private val Muted = Color(0xFF77736B)
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            MaterialTheme {
+                MonetkaApp()
+            }
+        }
+    }
+}
+
+@Composable
+private fun MonetkaApp() {
+    var selectedTab by remember { mutableIntStateOf(0) }
+
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = Canvas
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 22.dp, vertical = 22.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .background(Gold, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("M", color = Ink, fontSize = 25.sp, fontWeight = FontWeight.Black)
+                }
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text(
+                        "Monetka",
+                        color = Ink,
+                        fontSize = 25.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text("Твои разговоры. Твои правила.", color = Muted, fontSize = 12.sp)
+                }
+            }
+
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                when (selectedTab) {
+                    0 -> ChatsScreen()
+                    1 -> CommunitiesScreen()
+                    else -> SettingsScreen()
+                }
+            }
+
+            NavigationBar(containerColor = Color.White) {
+                NavigationBarItem(
+                    selected = selectedTab == 0,
+                    onClick = { selectedTab = 0 },
+                    icon = { androidx.compose.material3.Icon(Icons.Filled.ChatBubble, contentDescription = "Чаты") },
+                    label = { Text("Чаты") }
+                )
+                NavigationBarItem(
+                    selected = selectedTab == 1,
+                    onClick = { selectedTab = 1 },
+                    icon = { androidx.compose.material3.Icon(Icons.Filled.Groups, contentDescription = "Сообщества") },
+                    label = { Text("Группы") }
+                )
+                NavigationBarItem(
+                    selected = selectedTab == 2,
+                    onClick = { selectedTab = 2 },
+                    icon = { androidx.compose.material3.Icon(Icons.Filled.Settings, contentDescription = "Настройки") },
+                    label = { Text("Настройки") }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChatsScreen() {
+    Column(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 22.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Text("Сообщения", color = Ink, fontSize = 29.sp, fontWeight = FontWeight.Bold)
+        Text(
+            "Здесь появятся твои личные и групповые переписки.",
+            color = Muted,
+            fontSize = 14.sp
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 42.dp)
+                .background(Color.White, RoundedCornerShape(22.dp))
+                .padding(24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(
+                    modifier = Modifier.size(64.dp).background(Color(0xFFFFF1D2), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    androidx.compose.material3.Icon(
+                        Icons.Filled.ChatBubble,
+                        contentDescription = null,
+                        tint = Gold,
+                        modifier = Modifier.size(29.dp)
+                    )
+                }
+                Text(
+                    "Пока нет чатов",
+                    color = Ink,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(top = 16.dp)
+                )
+                Text(
+                    "Когда ты начнёшь общаться, переписки появятся здесь.",
+                    color = Muted,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(top = 7.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CommunitiesScreen() {
+    Column(Modifier.fillMaxSize().padding(22.dp)) {
+        Text("Группы и каналы", color = Ink, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+        Text(
+            "Сообщества Monetka появятся на следующем этапе.",
+            color = Muted,
+            modifier = Modifier.padding(top = 10.dp)
+        )
+    }
+}
+
+@Composable
+private fun SettingsScreen() {
+    Column(Modifier.fillMaxSize().padding(22.dp)) {
+        Text("Настройки", color = Ink, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+        Text(
+            "Профиль, конфиденциальность и безопасность будут доступны после подключения аккаунтов.",
+            color = Muted,
+            modifier = Modifier.padding(top = 10.dp)
+        )
+    }
+}
