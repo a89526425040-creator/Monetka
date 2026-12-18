@@ -11,6 +11,9 @@ import org.signal.libsignal.protocol.NoSessionException
 import org.signal.libsignal.protocol.ReusedBaseKeyException
 import org.signal.libsignal.protocol.SignalProtocolAddress
 import org.signal.libsignal.protocol.ecc.ECPublicKey
+import org.signal.libsignal.protocol.ecc.ECKeyPair
+import org.signal.libsignal.protocol.kem.KEMKeyPair
+import org.signal.libsignal.protocol.kem.KEMKeyType
 import org.signal.libsignal.protocol.groups.state.SenderKeyRecord
 import org.signal.libsignal.protocol.state.KyberPreKeyRecord
 import org.signal.libsignal.protocol.state.PreKeyRecord
@@ -20,6 +23,19 @@ import org.signal.libsignal.protocol.state.SignedPreKeyRecord
 import java.security.SecureRandom
 import java.security.MessageDigest
 import java.util.UUID
+
+internal data class SignalOneTimePublicKey(val id: Int, val publicKey: String)
+internal data class SignalLocalPublicKeys(
+    val registrationId: Int,
+    val identityPublicKey: String,
+    val signedPreKeyId: Int,
+    val signedPreKeyPublic: String,
+    val signedPreKeySignature: String,
+    val kyberPreKeyId: Int,
+    val kyberPreKeyPublic: String,
+    val kyberPreKeySignature: String,
+    val oneTimePreKeys: List<SignalOneTimePublicKey>
+)
 
 /**
  * Durable Signal Protocol store. All serialized private protocol records are
@@ -208,6 +224,65 @@ internal class DurableSignalProtocolStore(context: Context) : SignalProtocolStor
             throw IllegalStateException("Повреждённый Sender Key.", error)
         }
     }
+
+
+    @Synchronized
+    fun preparePublicKeys(): SignalLocalPublicKeys {
+        val identity = localIdentityKeyPair
+        val signed = loadSignedPreKeys().firstOrNull() ?: run {
+            val pair = ECKeyPair.generate()
+            val id = nextKeyId()
+            val signature = identity.getPrivateKey().calculateSignature(pair.getPublicKey().serialize())
+            SignedPreKeyRecord(id, System.currentTimeMillis(), pair, signature).also { storeSignedPreKey(id, it) }
+        }
+        val kyber = loadKyberPreKeys().firstOrNull() ?: run {
+            val pair = KEMKeyPair.generate(KEMKeyType.KYBER_1024)
+            val id = nextKeyId()
+            val signature = identity.getPrivateKey().calculateSignature(pair.getPublicKey().serialize())
+            KyberPreKeyRecord(id, System.currentTimeMillis(), pair, signature).also { storeKyberPreKey(id, it) }
+        }
+        val existingIds = vault.keys(PREKEY_PREFIX).mapNotNull {
+            it.removePrefix(PREKEY_PREFIX).toIntOrNull()
+        }.toSet()
+        if (existingIds.size < 100) {
+            repeat(100 - existingIds.size) {
+                var id = nextKeyId()
+                while (containsPreKey(id)) id = nextKeyId()
+                storePreKey(id, PreKeyRecord(id, ECKeyPair.generate()))
+            }
+        }
+        val oneTime = vault.keys(PREKEY_PREFIX).mapNotNull { key ->
+            val id = key.removePrefix(PREKEY_PREFIX).toIntOrNull() ?: return@mapNotNull null
+            val record = loadPreKey(id)
+            SignalOneTimePublicKey(
+                id,
+                Base64.encodeToString(record.getKeyPair().getPublicKey().serialize(), Base64.NO_WRAP)
+            )
+        }
+        return SignalLocalPublicKeys(
+            registrationId = registrationId,
+            identityPublicKey = Base64.encodeToString(identity.getPublicKey().serialize(), Base64.NO_WRAP),
+            signedPreKeyId = signed.getId(),
+            signedPreKeyPublic = Base64.encodeToString(signed.getKeyPair().getPublicKey().serialize(), Base64.NO_WRAP),
+            signedPreKeySignature = Base64.encodeToString(signed.getSignature(), Base64.NO_WRAP),
+            kyberPreKeyId = kyber.getId(),
+            kyberPreKeyPublic = Base64.encodeToString(kyber.getKeyPair().getPublicKey().serialize(), Base64.NO_WRAP),
+            kyberPreKeySignature = Base64.encodeToString(kyber.getSignature(), Base64.NO_WRAP),
+            oneTimePreKeys = oneTime
+        )
+    }
+
+    @Synchronized
+    fun localDeviceId(): String {
+        val key = "local:device-id"
+        val existing = vault.get(key)?.toString(Charsets.UTF_8)
+        if (!existing.isNullOrBlank()) return existing
+        val created = UUID.randomUUID().toString()
+        vault.put(key, created.toByteArray(Charsets.UTF_8))
+        return created
+    }
+
+    private fun nextKeyId(): Int = SecureRandom().nextInt(0x00FFFFFF) + 1
 
     private fun senderKeyRecordKey(sender: SignalProtocolAddress, distributionId: UUID) =
         "$SENDER_KEY_PREFIX${encodeName(sender.name)}_${sender.deviceId}_$distributionId"
