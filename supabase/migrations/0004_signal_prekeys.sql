@@ -80,8 +80,8 @@ begin
     where candidate.device_id = target_device_id
       and candidate.claimed_at is null
     order by candidate.created_at
-    for update skip locked
     limit 1
+    for update skip locked
   )
   returning * into prekey_row;
 
