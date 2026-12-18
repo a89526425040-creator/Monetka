@@ -71,6 +71,22 @@ internal object SignalKeyRepository {
         }
     }
 
+    fun loadDeviceRegistration(deviceId: String): JSONObject? {
+        val rows = JSONArray(request(
+            "/rest/v1/user_devices?select=id,identity_public_key,signed_prekey_id,signed_prekey_public,kyber_prekey_id,kyber_prekey_public& id=eq.${enc(deviceId)}&limit=1".replace("& id=", "&id=")
+        ))
+        return rows.optJSONObject(0)
+    }
+
+    fun revokeDevice(deviceId: String) {
+        request(
+            "/rest/v1/user_devices?id=eq.${enc(deviceId)}",
+            "PATCH",
+            JSONObject().put("revoked_at", java.time.Instant.now().toString()).toString(),
+            "return=minimal"
+        )
+    }
+
     fun publishDevice(
         deviceId: String,
         registrationId: Int,
@@ -102,7 +118,7 @@ internal object SignalKeyRepository {
         if (kyberPreKeyPublic != null) payload.put("kyber_prekey_public", kyberPreKeyPublic)
         if (kyberPreKeySignature != null) payload.put("kyber_prekey_signature", kyberPreKeySignature)
 
-        val rows = JSONArray(request("/rest/v1/user_devices", "POST", payload.toString(), "resolution=merge-duplicates,return=representation"))
+        val rows = JSONArray(request("/rest/v1/user_devices?on_conflict=id", "POST", payload.toString(), "resolution=merge-duplicates,return=representation"))
         if (rows.length() == 0) throw IllegalStateException("Сервер не вернул ID устройства.")
         return rows.getJSONObject(0).getString("id")
     }
