@@ -6,7 +6,6 @@ plugins {
 android {
     namespace = "com.monetka.app"
     compileSdk = 35
-    ndkVersion = "28.0.13004108"
 
     defaultConfig {
         applicationId = "com.monetka.app"
@@ -52,31 +51,6 @@ android {
 }
 
 
-val signalNdkStrip = file(
-    "${System.getenv("ANDROID_HOME") ?: System.getenv("ANDROID_SDK_ROOT") ?: error("Android SDK path is missing")}/ndk/28.0.13004108/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
-)
-
-tasks.configureEach {
-    if (name == "stripDebugDebugSymbols") {
-        doLast {
-        val nativeOutput = layout.buildDirectory.dir("intermediates/stripped_native_libs/debug").get().asFile
-        val signalLibraries = fileTree(nativeOutput).matching { include("**/libsignal_jni.so") }.files
-        check(signalLibraries.isNotEmpty()) { "Stripped Signal native library was not found." }
-        check(signalNdkStrip.isFile) { "NDK llvm-strip was not found: $signalNdkStrip" }
-        signalLibraries.forEach { library ->
-            val process = ProcessBuilder(
-                signalNdkStrip.absolutePath,
-                "--strip-debug",
-                library.absolutePath
-            ).redirectErrorStream(true).start()
-            val output = process.inputStream.bufferedReader().use { it.readText() }
-            val exitCode = process.waitFor()
-            check(exitCode == 0) { "Could not strip ${library.name}: $output" }
-            logger.lifecycle("Stripped ${library.name}: ${library.length()} bytes")
-        }
-        }
-    }
-}
 
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
