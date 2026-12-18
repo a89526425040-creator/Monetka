@@ -1,28 +1,24 @@
 # Monetka
 
-Monetka is an Android-first messenger project. The initial milestone is a buildable Android application shell; authentication, messaging, and end-to-end encryption will be added in separately tested stages.
+Monetka is an Android-first messenger. The project is licensed under GNU Affero General Public License v3.0 (AGPL-3.0); see [LICENSE](LICENSE).
 
 ## Product decisions
 - Platform: Android first
 - Product direction: Telegram + WhatsApp feature mix
-- Sign-in: phone number with SMS verification
-- Privacy target: end-to-end encryption (E2EE)
-- Project license: undecided; no license has been assigned
+- Sign-in: Google OAuth through Supabase Auth
+- Backend: Supabase (PostgreSQL, Auth, Realtime)
+- Privacy target: end-to-end encryption using Signal Protocol via libsignal
+- Never implement custom cryptographic protocols. Do not claim E2EE until key management, session establishment, encryption/decryption, identity verification, and multi-device behavior are implemented and tested.
 
-## Planned architecture
+## Licensing
+The application source is licensed under AGPL-3.0. Third-party components retain their own copyright and license notices. The Signal libsignal dependency is also AGPL-3.0. See the upstream project: https://github.com/signalapp/libsignal.
+When distributing builds or operating a modified network service, provide the corresponding source and notices required by AGPL-3.0.
+
+## Architecture
 - Android client: Kotlin, Jetpack Compose, Android Keystore
-- Backend candidate: Supabase (PostgreSQL, Auth, Realtime, Storage)
-- Push: Firebase Cloud Messaging
-- Calls: WebRTC
-- E2EE: protocol/library selection is pending licensing, maintenance, and security review. Do not implement custom cryptography.
-
-## Milestones
-1. Android shell and CI build
-2. Phone authentication and user profiles
-3. One-to-one message transport and delivery state
-4. E2EE protocol integration and key verification
-5. Encrypted media, groups, push notifications
-6. Voice/video calls, channels, hardening
+- Backend: Supabase (PostgreSQL, Auth, Realtime, Storage)
+- E2EE: Signal Protocol via libsignal. The upstream project states that use outside Signal is unsupported and APIs may change; integration must be tested carefully.
+- Supabase stores only opaque ciphertext for message bodies. Private identity/session keys remain on user devices.
 
 ## Build
-The GitHub Actions workflow builds a debug APK on pushes and pull requests. The APK is a UI scaffold only; it is not yet a functional messenger.
+GitHub Actions builds a debug APK. Do not treat a successful compilation as proof that end-to-end encryption or messaging security is complete.
