@@ -174,6 +174,7 @@ private fun ConversationScreen(
     val scope = rememberCoroutineScope()
     var messages by remember(conversation.id) { mutableStateOf<List<MonetkaMessagePreview>>(emptyList()) }
     var decryptedMessages by remember(conversation.id) { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var decryptionErrors by remember(conversation.id) { mutableStateOf<Map<String, String>>(emptyMap()) }
     var decryptedImages by remember(conversation.id) { mutableStateOf<Map<String, androidx.compose.ui.graphics.ImageBitmap>>(emptyMap()) }
     var imageLoadErrors by remember(conversation.id) { mutableStateOf<Map<String, String>>(emptyMap()) }
     var expandedImage by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
@@ -195,18 +196,23 @@ private fun ConversationScreen(
                 }
                 myUserId = result.first
                 messages = result.second
-                val decrypted = withContext(Dispatchers.IO) {
+                val decoded = withContext(Dispatchers.IO) {
                     result.second.associate { message ->
                         message.id to runCatching {
                             SignalSessionManager.decrypt(context, conversation.id, message, result.first)
-                        }.getOrElse { cause ->
-                            val detail = cause.message?.replace(Regex("\\s+"), " ")?.take(180).orEmpty()
-                            "Ошибка расшифровки (${cause.javaClass.simpleName})" +
-                                if (detail.isBlank()) "." else ": $detail"
                         }
                     }
                 }
-                decryptedMessages = decrypted
+                decryptedMessages = decoded.mapNotNull { (id, value) ->
+                    value.getOrNull()?.let { id to it }
+                }.toMap()
+                decryptionErrors = decoded.mapNotNull { (id, value) ->
+                    value.exceptionOrNull()?.let { cause ->
+                        val detail = cause.message?.replace(Regex("\\s+"), " ")?.take(180).orEmpty()
+                        id to ("Ошибка расшифровки (${cause.javaClass.simpleName})" +
+                            if (detail.isBlank()) "." else ": $detail")
+                    }
+                }.toMap()
                 decryptedImages = emptyMap()
                 imageLoadErrors = emptyMap()
             } catch (e: Exception) {
@@ -277,6 +283,7 @@ private fun ConversationScreen(
                     val mine = message.senderId == myUserId
                     val metadata = decryptedMessages[message.id]
                     if (message.messageType == "media" && metadata != null &&
+                        message.id !in decryptionErrors &&
                         message.id !in decryptedImages && message.id !in imageLoadErrors
                     ) {
                         LaunchedEffect(message.id, metadata) {
@@ -321,7 +328,9 @@ private fun ConversationScreen(
                                     )
                                 } else {
                                     Text(
-                                        imageLoadErrors[message.id]?.let { "Не удалось загрузить изображение: $it" } ?: "Загрузка изображения…",
+                                        decryptionErrors[message.id]
+                                            ?: imageLoadErrors[message.id]?.let { "Не удалось загрузить изображение: $it" }
+                                            ?: "Загрузка изображения…",
                                         color = Muted,
                                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                                         fontSize = 13.sp
@@ -329,7 +338,7 @@ private fun ConversationScreen(
                                 }
                             } else {
                                 Text(
-                                    decryptedMessages[message.id] ?: "Загрузка…",
+                                    decryptedMessages[message.id] ?: decryptionErrors[message.id] ?: "Загрузка…",
                                     color = Ink,
                                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                                     fontSize = 13.sp

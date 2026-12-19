@@ -75,6 +75,7 @@ internal object SignalSessionManager {
         )
     }
 
+    @Synchronized
     fun decrypt(
         context: Context,
         conversationId: String,
@@ -82,10 +83,17 @@ internal object SignalSessionManager {
         localUserId: String
     ): String {
         val vault = SignalVault(context.applicationContext, localUserId)
+
+        // A Signal ciphertext packet is one-time input to the Double Ratchet.
+        // Reopening a chat must return the persisted plaintext instead of replaying it.
+        vault.get(CACHE_PREFIX + message.id)?.let {
+            return String(it, Charsets.UTF_8)
+        }
+
         if (message.senderId == localUserId) {
             val cached = vault.get(CACHE_PREFIX + message.clientMessageId)
-                ?: vault.get(CACHE_PREFIX + message.id)
                 ?: throw IllegalStateException("Локальная копия отправленного сообщения недоступна. Старые сообщения без локальной копии восстановить нельзя.")
+            vault.put(CACHE_PREFIX + message.id, cached)
             return String(cached, Charsets.UTF_8)
         }
 
