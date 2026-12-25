@@ -23,8 +23,8 @@ android {
         applicationId = "com.monetka.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 11
-        versionName = "0.2.9"
+        versionCode = 12
+        versionName = "0.3.0"
         ndk {
             abiFilters += setOf("arm64-v8a")
         }
@@ -114,6 +114,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.10.0")
     implementation("org.signal:libsignal-android:0.107.0")
     implementation("org.signal:libsignal-client:0.107.0")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
 }
