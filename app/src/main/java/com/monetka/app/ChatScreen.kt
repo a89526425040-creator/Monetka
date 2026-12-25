@@ -180,14 +180,17 @@ private fun ConversationScreen(
     var expandedImage by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
     var myUserId by remember(conversation.id) { mutableStateOf("") }
     var loading by remember(conversation.id) { mutableStateOf(true) }
+    var refreshInProgress by remember(conversation.id) { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf("") }
     var error by remember(conversation.id) { mutableStateOf("") }
     var sendError by remember { mutableStateOf("") }
 
-    fun refreshMessages() {
+    fun refreshMessages(showLoading: Boolean = true) {
         scope.launch {
-            loading = true
+            if (refreshInProgress) return@launch
+            refreshInProgress = true
+            if (showLoading) loading = true
             error = ""
             try {
                 val result = withContext(Dispatchers.IO) {
@@ -196,29 +199,31 @@ private fun ConversationScreen(
                 }
                 myUserId = result.first
                 messages = result.second
+                val pending = result.second.filter {
+                    it.id !in decryptedMessages && it.id !in decryptionErrors
+                }
                 val decoded = withContext(Dispatchers.IO) {
-                    result.second.associate { message ->
+                    pending.associate { message ->
                         message.id to runCatching {
                             SignalSessionManager.decrypt(context, conversation.id, message, result.first)
                         }
                     }
                 }
-                decryptedMessages = decoded.mapNotNull { (id, value) ->
+                decryptedMessages = decryptedMessages + decoded.mapNotNull { (id, value) ->
                     value.getOrNull()?.let { id to it }
                 }.toMap()
-                decryptionErrors = decoded.mapNotNull { (id, value) ->
+                decryptionErrors = decryptionErrors + decoded.mapNotNull { (id, value) ->
                     value.exceptionOrNull()?.let { cause ->
                         val detail = cause.message?.replace(Regex("\\s+"), " ")?.take(180).orEmpty()
                         id to ("Ошибка расшифровки (${cause.javaClass.simpleName})" +
                             if (detail.isBlank()) "." else ": $detail")
                     }
                 }.toMap()
-                decryptedImages = emptyMap()
-                imageLoadErrors = emptyMap()
             } catch (e: Exception) {
-                error = e.message ?: "Не удалось загрузить сообщения"
+                if (showLoading) error = e.message ?: "Не удалось загрузить сообщения"
             } finally {
-                loading = false
+                if (showLoading) loading = false
+                refreshInProgress = false
             }
         }
     }
@@ -245,7 +250,18 @@ private fun ConversationScreen(
         }
     )
 
-    LaunchedEffect(conversation.id) { refreshMessages() }
+    LaunchedEffect(conversation.id) {
+        refreshMessages()
+        RealtimeMessageWatcher.watch(
+            conversationId = conversation.id,
+            onMessage = {
+                scope.launch {
+                    kotlinx.coroutines.delay(250)
+                    refreshMessages(showLoading = false)
+                }
+            }
+        )
+    }
 
     Column(Modifier.fillMaxSize()) {
         Row(
