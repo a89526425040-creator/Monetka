@@ -36,44 +36,71 @@ internal data class SignalPublicBundle(
  * Callers must generate and persist private key records locally before publishing.
  */
 internal object SignalKeyRepository {
-    private fun request(path: String, method: String = "GET", body: String? = null, prefer: String? = null): String {
+    private fun request(
+        path: String,
+        method: String = "GET",
+        body: String? = null,
+        prefer: String? = null,
+        retryNetworkFailures: Boolean = false
+    ): String {
         val token = SessionStore.accessToken()
             ?: throw IllegalStateException("Сессия истекла. Войди через Google ещё раз.")
-        val connection = (URL(BuildConfig.SUPABASE_URL.trimEnd('/') + path)
-            .openConnection() as HttpURLConnection).apply {
-            requestMethod = method
-            connectTimeout = 15000
-            readTimeout = 15000
-            setRequestProperty("apikey", BuildConfig.SUPABASE_PUBLISHABLE_KEY)
-            setRequestProperty("Authorization", "Bearer $token")
-            setRequestProperty("Accept", "application/json")
-            if (body != null) {
-                doOutput = true
-                setRequestProperty("Content-Type", "application/json")
+        val attempts = if (retryNetworkFailures) 3 else 1
+        var lastNetworkError: java.io.IOException? = null
+
+        for (attempt in 1..attempts) {
+            val connection = (URL(BuildConfig.SUPABASE_URL.trimEnd('/') + path)
+                .openConnection() as HttpURLConnection).apply {
+                requestMethod = method
+                connectTimeout = 45000
+                readTimeout = 45000
+                setRequestProperty("apikey", BuildConfig.SUPABASE_PUBLISHABLE_KEY)
+                setRequestProperty("Authorization", "Bearer $token")
+                setRequestProperty("Accept", "application/json")
+                if (body != null) {
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json")
+                }
+                if (prefer != null) setRequestProperty("Prefer", prefer)
             }
-            if (prefer != null) setRequestProperty("Prefer", prefer)
-        }
-        try {
-            if (body != null) connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-            val code = connection.responseCode
-            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-            val response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-            if (code !in 200..299) {
-                val detail = runCatching {
-                    val error = JSONObject(response)
-                    error.optString("message").ifBlank { error.optString("hint") }
-                }.getOrDefault("")
-                throw IllegalStateException(detail.ifBlank { "Ошибка ключевого сервера (HTTP $code)" })
+            try {
+                if (body != null) connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                val code = connection.responseCode
+                val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+                val response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                if (code !in 200..299) {
+                    val detail = runCatching {
+                        val error = JSONObject(response)
+                        error.optString("message").ifBlank { error.optString("hint") }
+                    }.getOrDefault("")
+                    throw IllegalStateException(detail.ifBlank { "Ошибка ключевого сервера (HTTP $code)" })
+                }
+                return response
+            } catch (error: java.io.IOException) {
+                lastNetworkError = error
+                if (attempt == attempts) {
+                    throw java.io.IOException(
+                        "Сетевой сбой при обращении к серверу ключей после $attempt попыток: ${error.message ?: error.javaClass.simpleName}",
+                        error
+                    )
+                }
+                try {
+                    Thread.sleep(750L * attempt)
+                } catch (interrupted: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    throw java.io.IOException("Ожидание повторного подключения прервано.", interrupted)
+                }
+            } finally {
+                connection.disconnect()
             }
-            return response
-        } finally {
-            connection.disconnect()
         }
+        throw java.io.IOException("Не удалось связаться с сервером ключей.", lastNetworkError)
     }
 
     fun loadDeviceRegistration(deviceId: String): JSONObject? {
         val rows = JSONArray(request(
-            "/rest/v1/user_devices?select=id,user_id,identity_public_key,signed_prekey_id,signed_prekey_public,kyber_prekey_id,kyber_prekey_public&id=eq.${enc(deviceId)}&limit=1"
+            "/rest/v1/user_devices?select=id,user_id,identity_public_key,signed_prekey_id,signed_prekey_public,kyber_prekey_id,kyber_prekey_public&id=eq.${enc(deviceId)}&limit=1",
+            retryNetworkFailures = true
         ))
         return rows.optJSONObject(0)
     }
@@ -118,7 +145,7 @@ internal object SignalKeyRepository {
         if (kyberPreKeyPublic != null) payload.put("kyber_prekey_public", kyberPreKeyPublic)
         if (kyberPreKeySignature != null) payload.put("kyber_prekey_signature", kyberPreKeySignature)
 
-        val rows = JSONArray(request("/rest/v1/user_devices?on_conflict=id", "POST", payload.toString(), "resolution=merge-duplicates,return=representation"))
+        val rows = JSONArray(request("/rest/v1/user_devices?on_conflict=id", "POST", payload.toString(), "resolution=merge-duplicates,return=representation", retryNetworkFailures = true))
         if (rows.length() == 0) throw IllegalStateException("Сервер не вернул ID устройства.")
         return rows.getJSONObject(0).getString("id")
     }
@@ -138,7 +165,8 @@ internal object SignalKeyRepository {
             "/rest/v1/device_one_time_prekeys?on_conflict=device_id,key_id",
             "POST",
             payload.toString(),
-            "resolution=merge-duplicates,return=minimal"
+            "resolution=merge-duplicates,return=minimal",
+            retryNetworkFailures = true
         )
     }
 
