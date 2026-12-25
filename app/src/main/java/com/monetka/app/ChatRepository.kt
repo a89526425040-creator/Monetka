@@ -103,7 +103,7 @@ internal object ChatRepository {
 
     fun loadMessagePreviews(conversationId: String): List<MonetkaMessagePreview> {
         val rows = JSONArray(request(
-            "/rest/v1/messages?select=id,sender_id,client_message_id,message_type,encrypted_payload,attachment_path,created_at&conversation_id=eq.${enc(conversationId)}&order=created_at.asc&limit=100"
+            "/rest/v1/messages?select=id,sender_id,client_message_id,message_type,encrypted_payload,attachment_path,created_at&conversation_id=eq.${enc(conversationId)}&order=created_at.desc&limit=100"
         ))
         return (0 until rows.length()).map { index ->
             val row = rows.getJSONObject(index)
@@ -116,7 +116,7 @@ internal object ChatRepository {
                 attachmentPath = row.optString("attachment_path").takeIf { it.isNotBlank() && it != "null" },
                 createdAt = row.optString("created_at")
             )
-        }
+        }.reversed()
     }
 
 
