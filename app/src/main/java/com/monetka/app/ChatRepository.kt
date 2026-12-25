@@ -2,6 +2,7 @@ package com.monetka.app
 
 import org.json.JSONArray
 import org.json.JSONObject
+import android.util.Base64
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -143,7 +144,28 @@ internal object ChatRepository {
         return inserted.getJSONObject(0).getString("id")
     }
 
-    fun currentUserId(): String = JSONObject(request("/auth/v1/user")).getString("id")
+    /**
+     * The Supabase access token is a signed JWT. Its subject is the authenticated user ID.
+     * Read it locally for device-key namespacing instead of making an extra /auth/v1/user
+     * request during Signal startup; the actual REST calls still authenticate with the token.
+     */
+    fun currentUserId(): String {
+        val token = SessionStore.accessToken()
+            ?: throw IllegalStateException("Сессия отсутствует. Войди через Google ещё раз.")
+        val parts = token.split('.')
+        if (parts.size != 3) throw IllegalStateException("Токен авторизации имеет неверный формат.")
+        val payload = try {
+            String(
+                Base64.decode(parts[1], Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING),
+                Charsets.UTF_8
+            )
+        } catch (error: Exception) {
+            throw IllegalStateException("Не удалось прочитать данные авторизованного аккаунта.", error)
+        }
+        val userId = JSONObject(payload).optString("sub")
+        if (userId.isBlank()) throw IllegalStateException("В токене не найден ID аккаунта.")
+        return userId
+    }
 
     private fun enc(value: String): String = URLEncoder.encode(value, "UTF-8")
 }
