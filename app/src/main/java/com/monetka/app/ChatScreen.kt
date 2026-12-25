@@ -262,7 +262,7 @@ private fun ConversationScreen(
         refreshMessages()
         RealtimeMessageWatcher.watch(
             conversationId = conversation.id,
-            onMessage = {
+            onNewMessage = {
                 scope.launch {
                     kotlinx.coroutines.delay(250)
                     refreshMessages(showLoading = false)
