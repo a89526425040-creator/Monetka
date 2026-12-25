@@ -29,7 +29,7 @@ internal object RealtimeMessageWatcher {
         .pingInterval(25, TimeUnit.SECONDS)
         .build()
 
-    suspend fun watch(conversationId: String, onMessage: () -> Unit) {
+    suspend fun watch(conversationId: String, onNewMessage: () -> Unit) {
         var retryDelay = 1_000L
         while (currentCoroutineContext().isActive) {
             val token = SessionStore.accessToken()
@@ -81,7 +81,7 @@ internal object RealtimeMessageWatcher {
                             if (payload?.optString("status") == "ok") joined.complete(true)
                             else if (payload?.optString("status") == "error") joined.complete(false)
                         }
-                        "postgres_changes" -> onMessage()
+                        "postgres_changes" -> onNewMessage()
                     }
                 }
 
@@ -100,7 +100,7 @@ internal object RealtimeMessageWatcher {
                 if (isJoined) {
                     retryDelay = 1_000L
                     // Close the race between the initial history query and subscription.
-                    onMessage()
+                    onNewMessage()
                     coroutineScope {
                         val heartbeat = launch {
                             var ref = 2
