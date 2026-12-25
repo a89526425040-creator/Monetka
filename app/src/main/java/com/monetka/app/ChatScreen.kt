@@ -181,6 +181,7 @@ private fun ConversationScreen(
     var myUserId by remember(conversation.id) { mutableStateOf("") }
     var loading by remember(conversation.id) { mutableStateOf(true) }
     var refreshInProgress by remember(conversation.id) { mutableStateOf(false) }
+    var refreshRequested by remember(conversation.id) { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf("") }
     var error by remember(conversation.id) { mutableStateOf("") }
@@ -188,7 +189,10 @@ private fun ConversationScreen(
 
     fun refreshMessages(showLoading: Boolean = true) {
         scope.launch {
-            if (refreshInProgress) return@launch
+            if (refreshInProgress) {
+                if (!showLoading) refreshRequested = true
+                return@launch
+            }
             refreshInProgress = true
             if (showLoading) loading = true
             error = ""
@@ -224,6 +228,10 @@ private fun ConversationScreen(
             } finally {
                 if (showLoading) loading = false
                 refreshInProgress = false
+                if (refreshRequested) {
+                    refreshRequested = false
+                    refreshMessages(showLoading = false)
+                }
             }
         }
     }
